@@ -32,7 +32,7 @@ term_cols() {
         c=$(tput cols 2>/dev/null) || c=""
     fi
     if [ -z "$c" ] && command -v stty >/dev/null 2>&1; then
-        for _sz in "$(stty size </dev/tty 2>/dev/null)" "$(stty size <&1 2>/dev/null)"; do
+        for _sz in "$(stty size 2>/dev/null </dev/tty)" "$(stty size 2>/dev/null <&1)"; do
             _v=${_sz#* }
             case "$_v" in
                 ''|*[!0-9]*) ;;
