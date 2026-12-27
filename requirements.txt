@@ -1,0 +1,4 @@
+camoufox==0.5.9
+requests>=2.31.0
+websocket-client>=1.6.0
+cryptography>=42.0.0

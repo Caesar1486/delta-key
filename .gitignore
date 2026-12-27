@@ -1,0 +1,10 @@
+config.json
+.cache/
+.vault/
+.deps/
+.keys/
+debug/
+__pycache__/
+*.pyc
+*.download
+.DS_Store

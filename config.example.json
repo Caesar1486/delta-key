@@ -1,0 +1,8 @@
+{
+  "vault": true,
+  "cache": true,
+  "timeout": 90,
+  "preheat": true,
+  "auto_copy": true,
+  "history_limit": 50
+}
