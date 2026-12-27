@@ -91,9 +91,9 @@ pkg install -y python curl ca-certificates
 cd ~
 rm -f dk-install.sh dk-install.sh.part
 for u in \
-  https://fastly.jsdelivr.net/gh/Caesar1486/delta-key@v4.3.0/install.sh \
-  https://testingcf.jsdelivr.net/gh/Caesar1486/delta-key@v4.3.0/install.sh \
-  https://gcore.jsdelivr.net/gh/Caesar1486/delta-key@v4.3.0/install.sh; do
+  https://fastly.jsdelivr.net/gh/Caesar1486/delta-key@v4.3.1/install.sh \
+  https://testingcf.jsdelivr.net/gh/Caesar1486/delta-key@v4.3.1/install.sh \
+  https://gcore.jsdelivr.net/gh/Caesar1486/delta-key@v4.3.1/install.sh; do
   echo "尝试 $u"
   if curl -fsSL --connect-timeout 8 -m 45 -o dk-install.sh.part "$u"; then
     mv dk-install.sh.part dk-install.sh
@@ -197,7 +197,7 @@ python3 delta_key.py
 
 Cookie 是浏览器访问 `links.lootlabs.gg` 时保存的会话数据，通常包含 `uid`、`__stripe_mid`、`__stripe_sid` 等字段，用来标识当前 LootLabs 登录会话。它相当于临时登录凭据，不等同于账号密码，也有有效期。
 
-Delta Key 将 Cookie 作为请求头，仅用于访问 `links.lootlabs.gg`。部分链接可以不携带 Cookie 解析；当页面要求登录会话、返回 403 或会话失效时，需要填入有效的 LootLabs Cookie。
+Delta Key 将 Cookie 作为请求头，仅用于访问 LootLabs 域名白名单内的链接（如 `links.lootlabs.gg`、`loot-link.com` 等）。发送前会校验链接域名，非 LootLabs 链接会被直接拒绝，不会发送页面请求或 Cookie；跨域重定向时也会移除自定义 Cookie 头。部分链接可以不携带 Cookie 解析；当页面要求登录会话、返回 403 或会话失效时，需要填入有效的 LootLabs Cookie。
 
 Cookie 可以留空，也可以随时通过主菜单 `03 设置 Cookie` 更换。保存后的 Cookie 会进入 AES-256-GCM 加密保险库。
 
@@ -224,6 +224,7 @@ uid=...; __stripe_mid=...; __stripe_sid=...
 - 请使用自己浏览器里的 Cookie，不要粘贴他人提供的 Cookie。
 - Cookie 具有登录态效力，不要发到群聊、Issue、截图或公开日志中。
 - Cookie 过期或被服务端注销后，重新按上述步骤获取，并在面板中选择 `03 设置 Cookie`。
+- 程序只向 LootLabs 域名白名单内的链接发送 Cookie；误填其他域名时会在设置链接或解析前被拒绝，不会把 Cookie 发出去。
 - 手机浏览器通常不提供完整的开发者工具；可先在电脑浏览器登录同一 LootLabs 账号，获取 Cookie 后粘贴到面板。如果提示会话无效，改在运行程序的设备上用支持开发者工具的浏览器重新获取。
 
 ## 运行流程
