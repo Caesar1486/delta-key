@@ -16,7 +16,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-VERSION = "4.1.2"
+VERSION = "4.1.3"
 BASE_DIR = Path(__file__).resolve().parent
 DEPS_DIR = BASE_DIR / ".deps" / ("py%d%d" % (sys.version_info[0], sys.version_info[1]))
 MIN_ENGINE = (3, 10)
@@ -109,13 +109,23 @@ def _warn(text):
 
 
 def _fail(text):
-    sys.stderr.write("\033[?25h\r\033[K")
-    _emit("  " + _c("✗", _RED, True) + " " + text)
+    if _tty(sys.stderr):
+        sys.stderr.write("\r\033[2K\033[?25h")
+        sys.stderr.flush()
+    _emit("  " + _c("✗", _RED, True) + " " + _cut(text, max(8, _cols() - 5)))
 
 
 def _cols():
+    for stream in (sys.stderr, sys.stdout):
+        try:
+            if _tty(stream):
+                cols = os.get_terminal_size(stream.fileno()).columns
+                if cols > 0:
+                    return max(24, cols)
+        except Exception:
+            pass
     try:
-        return max(36, shutil.get_terminal_size((80, 24)).columns)
+        return max(24, shutil.get_terminal_size((80, 24)).columns)
     except Exception:
         return 80
 
@@ -167,10 +177,112 @@ def _pair(got, total):
     return "%s/%s" % (_size(got), _size(total))
 
 
-def _spinner_run(cmd, label, env=None, quiet=False):
-    use_tty = _tty(sys.stderr)
+def _fmt_seconds(seconds):
+    seconds = int(max(0, seconds))
+    if seconds >= 3600:
+        return "%dh%02dm" % (seconds // 3600, (seconds % 3600) // 60)
+    if seconds >= 60:
+        return "%dm%02ds" % (seconds // 60, seconds % 60)
+    return "%ds" % seconds
+
+
+def _bar_text(ratio, width):
+    width = max(0, int(width))
+    if width <= 0:
+        return ""
+    ratio = max(0.0, min(1.0, float(ratio)))
+    filled = int(round(ratio * width))
+    return "[" + "#" * filled + "-" * (width - filled) + "]"
+
+
+def _bar_colored(ratio, width, rgb=_GOLD):
+    width = max(0, int(width))
+    if width <= 0:
+        return ""
+    ratio = max(0.0, min(1.0, float(ratio)))
+    filled = int(round(ratio * width))
+    return "[" + _c("#" * filled, rgb) + "-" * (width - filled) + "]"
+
+
+def _bar_width(cols):
+    if cols >= 52:
+        return 10
+    if cols >= 44:
+        return 8
+    if cols >= 34:
+        return 6
+    return 0
+
+
+def _fit_label(label, variant, avail, short=""):
+    if avail < 1:
+        return ""
+    full = label + ((" · " + variant) if variant else "")
+    if _display_width(full) <= avail:
+        return full
+    if short:
+        short_full = short + ((" · " + variant) if variant else "")
+        if _display_width(short_full) <= avail:
+            return short_full
+        return _cut(short, avail)
+    return _cut(label, avail)
+
+
+def _spinner_line(label, step, total, elapsed, frame, variant="", short=""):
+    cols = max(20, _cols() - 1)
+    spin = _SPIN[frame % len(_SPIN)]
+    timer = _fmt_seconds(elapsed)
+    text = ""
+    if step and total:
+        bw = _bar_width(cols)
+        bar = _bar_text(float(step) / float(total), bw) if bw else ""
+        head = "  " + (bar + " " if bar else "") + ("%d/%d " % (step, total))
+        right = spin + " " + timer
+        avail = cols - _display_width(head) - _display_width(right) - 1
+        text = _fit_label(label, variant, avail, short) if avail >= 4 else ""
+        if _COLOR and bw:
+            head_c = "  " + _bar_colored(float(step) / float(total), bw) + " " + _c("%d/%d" % (step, total), _GOLD, True) + " "
+        else:
+            head_c = head
+        right_c = _c(spin, _GOLD) + " " + _dim(timer)
+        return head_c + text + ((" " + right_c) if text else right_c)
+    head = "  " + spin + " "
+    right = timer
+    avail = cols - _display_width(head) - _display_width(right) - 1
+    text = _fit_label(label, variant, avail, short) if avail >= 4 else ""
+    head_c = "  " + _c(spin, _GOLD) + " "
+    right_c = _dim(timer)
+    return head_c + text + ((" " + right_c) if text else right_c)
+
+
+def _progress_done(label, step, total, elapsed, variant="", short=""):
+    cols = max(20, _cols() - 1)
+    timer = _fmt_seconds(elapsed)
+    text = ""
+    tail = "  " + timer
+    if step and total:
+        bw = _bar_width(cols)
+        bar = (" " + _bar_text(1.0, bw)) if bw else ""
+        head = "  ✓" + bar + " %d/%d " % (step, total)
+        avail = cols - _display_width(head) - _display_width(tail)
+        text = _fit_label(label, variant, avail, short) if avail >= 4 else ""
+        if _COLOR and bw:
+            head_c = "  " + _c("✓", _GREEN, True) + " " + _bar_colored(1.0, bw, _GREEN) + " " + _c("%d/%d" % (step, total), _GREEN, True) + " "
+        else:
+            head_c = head
+    else:
+        head = "  ✓ "
+        avail = cols - _display_width(head) - _display_width(tail)
+        text = _fit_label(label, variant, avail, short) if avail >= 4 else ""
+        head_c = "  " + _c("✓", _GREEN, True) + " "
+    return head_c + text + (_dim(tail) if text else "")
+
+
+def _spinner_run(cmd, label, env=None, quiet=False, step=None, total=None, variant="", short=""):
+    use_tty = _tty(sys.stderr) and not quiet
+    plain_label = label + ((" · " + variant) if variant else "")
     if not quiet and not use_tty:
-        _emit("  · " + label + "…")
+        _emit("  · " + plain_label + "…")
     try:
         proc = subprocess.Popen(
             cmd,
@@ -185,18 +297,16 @@ def _spinner_run(cmd, label, env=None, quiet=False):
         )
     except Exception as exc:
         return 127, str(exc)
-    tail = queue.Queue()
     lines = []
 
     def _reader():
         try:
-            for line in proc.stdout:
-                line = line.rstrip()
+            for raw in proc.stdout:
+                line = raw.rstrip()
                 if line:
                     lines.append(line)
                     if len(lines) > 120:
                         del lines[:40]
-                    tail.put(line)
         except Exception:
             pass
         finally:
@@ -209,27 +319,29 @@ def _spinner_run(cmd, label, env=None, quiet=False):
     reader.start()
     frame = 0
     start = time.time()
-    last = ""
-    while proc.poll() is None:
-        try:
-            while True:
-                last = tail.get_nowait()
-        except queue.Empty:
-            pass
-        if use_tty:
-            dots = "." * (frame % 4)
-            spin = _SPIN[frame % 4]
-            line = "  %s %s %s (%ds)" % (dots, spin, label, int(time.time() - start))
-            sys.stderr.write("\r\033[K" + _cut(line, _cols() - 1))
-            sys.stderr.flush()
-        frame += 1
-        time.sleep(0.12)
-    reader.join(timeout=1.0)
     if use_tty:
-        sys.stderr.write("\r\033[K")
+        sys.stderr.write("\033[?25l")
         sys.stderr.flush()
+    try:
+        while proc.poll() is None:
+            if use_tty:
+                sys.stderr.write("\r\033[2K" + _spinner_line(label, step, total, time.time() - start, frame, variant, short))
+                sys.stderr.flush()
+            frame += 1
+            time.sleep(0.12)
+        reader.join(timeout=1.0)
+    finally:
+        if use_tty:
+            sys.stderr.write("\r\033[2K\033[?25h")
+            sys.stderr.flush()
+    elapsed = time.time() - start
+    if not quiet:
+        if use_tty and proc.returncode == 0:
+            sys.stderr.write(_progress_done(label, step, total, elapsed, variant, short) + "\n")
+            sys.stderr.flush()
+        elif not use_tty and proc.returncode == 0:
+            _emit("  ✓ " + plain_label + "  " + _fmt_seconds(elapsed))
     return proc.returncode, "\n".join(lines[-20:])
-
 
 def _find_supported_python():
     test = "import sys; raise SystemExit(0 if (3, 10) <= sys.version_info[:2] <= (3, 14) else 1)"
@@ -483,18 +595,21 @@ def _android_env(extra=None):
     return env
 
 
-def _android_pkg_system():
+ANDROID_SETUP_STEPS = 6
+
+
+def _android_pkg_system(total=3):
     env = os.environ.copy()
     env["DEBIAN_FRONTEND"] = "noninteractive"
     steps = [
-        (["pkg", "install", "-y", "x11-repo"], "启用 x11-repo"),
-        (["pkg", "update", "-y"], "刷新软件源"),
-        (["pkg", "install", "-y", "chromium", "nodejs", "python-greenlet", "python-cryptography"], "安装 Chromium / Node.js / Python 扩展"),
+        (["pkg", "install", "-y", "x11-repo"], "启用 x11 软件源", "启用 x11 软件源"),
+        (["pkg", "update", "-y"], "刷新软件源索引", "刷新软件源"),
+        (["pkg", "install", "-y", "chromium", "nodejs", "python-greenlet", "python-cryptography"], "安装 Chromium / Node.js / Python 扩展", "安装 Chromium 等组件"),
     ]
-    for cmd, label in steps:
-        code, out = _spinner_run(cmd, label, env=env)
+    for idx, (cmd, label, short) in enumerate(steps, 1):
+        code, out = _spinner_run(cmd, label, env=env, step=idx, total=total, short=short)
         if code != 0:
-            _fail(label + " 失败")
+            _fail("%d/%d %s 失败" % (idx, total, label))
             for line in (out or "").splitlines()[-8:]:
                 _emit("    " + _dim(_cut(line, _cols() - 6)))
             _emit("    " + _dim("可先执行 termux-change-repo 切换软件源镜像，再重新运行"))
@@ -502,10 +617,14 @@ def _android_pkg_system():
 
 
 def _android_install_deps():
+    total = ANDROID_SETUP_STEPS
     _step("准备 Termux 原生浏览器环境")
-    _emit("  " + _dim("安装 Chromium、Node.js 与 Termux 原生 Python 扩展"))
-    _android_pkg_system()
-    _ok("Chromium 与 Node.js 已安装")
+    plan = "共 %d 步：软件源 → 浏览器 → 依赖 → Playwright → 校验" % total
+    header = "delta-key %s · %s" % (VERSION, plan)
+    if _display_width("  " + header) > _cols() - 1:
+        header = "delta-key %s · 共 %d 步" % (VERSION, total)
+    _emit("  " + _dim(header))
+    _android_pkg_system(total=total)
     if not _ensure_pip():
         _fail("pip 不可用，无法自动安装依赖")
         raise SystemExit(2)
@@ -516,8 +635,9 @@ def _android_install_deps():
     pyver = "%d.%d" % sys.version_info[:2]
     ok = False
     last_err = ""
-    for index in indexes:
+    for attempt, index in enumerate(indexes, 1):
         last_err = ""
+        variant = "源 %d/%d" % (attempt, len(indexes))
         shutil.rmtree(str(DEPS_DIR), ignore_errors=True)
         DEPS_DIR.mkdir(parents=True, exist_ok=True)
         common = [
@@ -528,9 +648,10 @@ def _android_install_deps():
         ]
         if index:
             common.extend(["-i", index])
-        code, out = _spinner_run(common + ANDROID_REQUIREMENTS, "安装 Python 依赖")
+        code, out = _spinner_run(common + ANDROID_REQUIREMENTS, "安装 Python 依赖", step=4, total=total, variant=variant)
         if code != 0:
             last_err = out[-600:] if out else "pip 返回 %d" % code
+            _warn("Python 依赖安装失败，切换下一镜像")
             continue
         cmd_pw = [
             sys.executable, "-m", "pip", "install",
@@ -543,9 +664,10 @@ def _android_install_deps():
         ]
         if index:
             cmd_pw.extend(["-i", index])
-        code, out = _spinner_run(cmd_pw, "安装 Playwright（arm64）")
+        code, out = _spinner_run(cmd_pw, "安装 Playwright（arm64）", step=5, total=total, variant=variant, short="安装 Playwright")
         if code != 0:
             last_err = out[-600:] if out else "pip 返回 %d" % code
+            _warn("Playwright 安装失败，切换下一镜像")
             continue
         unused_node = DEPS_DIR / "playwright" / "driver" / "node"
         try:
@@ -555,6 +677,7 @@ def _android_install_deps():
             pass
         if not _android_playwright_patch():
             last_err = "Playwright 平台补丁写入失败"
+            _warn("Playwright 平台补丁写入失败，切换下一镜像")
             continue
         env = _android_env()
         old = env.get("PYTHONPATH") or ""
@@ -564,11 +687,12 @@ def _android_install_deps():
             "from cryptography.hazmat.primitives.ciphers.aead import AESGCM\n"
             "from playwright.sync_api import sync_playwright\n"
         )
-        vcode = subprocess.call([sys.executable, "-c", probe], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
+        vcode, _ = _spinner_run([sys.executable, "-c", probe], "校验运行环境", env=env, step=6, total=total)
         if vcode == 0:
             ok = True
             break
         last_err = "依赖安装后导入验证失败"
+        _warn("导入校验失败，切换下一镜像")
     if not ok:
         _fail("Termux 运行环境安装失败")
         if last_err:
@@ -578,7 +702,6 @@ def _android_install_deps():
         raise SystemExit(2)
     _ok("依赖已安装到 .deps/py%d%d" % (sys.version_info[0], sys.version_info[1]))
     _reexec(extra_env={"DELTA_DEPS_READY": "1"})
-
 
 def _install_deps():
     _step("准备运行环境")
@@ -596,7 +719,8 @@ def _install_deps():
             indexes.append(item)
     ok = False
     last_err = ""
-    for index in indexes:
+    for attempt, index in enumerate(indexes, 1):
+        variant = "源 %d/%d" % (attempt, len(indexes))
         shutil.rmtree(str(DEPS_DIR), ignore_errors=True)
         DEPS_DIR.mkdir(parents=True, exist_ok=True)
         cmd = [
@@ -609,7 +733,7 @@ def _install_deps():
             cmd.extend(["-i", index])
         cmd.extend(REQUIREMENTS)
         name = "安装 Python 依赖"
-        code, out = _spinner_run(cmd, name)
+        code, out = _spinner_run(cmd, name, variant=variant)
         if code == 0:
             env = os.environ.copy()
             old = env.get("PYTHONPATH") or ""
@@ -626,6 +750,7 @@ def _install_deps():
             last_err = "依赖安装后导入验证失败"
         else:
             last_err = out[-600:] if out else "pip 返回 %d" % code
+            _warn("Python 依赖安装失败，切换下一镜像")
     if not ok:
         _fail("依赖安装失败")
         if last_err:
@@ -649,27 +774,62 @@ def _browser_ready():
         return False
 
 
+def _pick_line(candidates, cols):
+    for line in candidates:
+        if _display_width(line) <= cols:
+            return line
+    return _cut(candidates[-1], cols)
+
+
 def _progress_line(label, done, total, started, frame, final=False):
+    cols = max(20, _cols() - 1)
     elapsed = max(0.001, time.time() - started)
     speed = done / elapsed
-    pct = int(done * 100 / total) if total > 0 else 0
+    spin = _SPIN[frame % len(_SPIN)]
     if total > 0:
-        pct = max(0, min(100, pct))
-        n = pct * 5 // 100
-        dots = "." * n
-        spin = _SPIN[frame % len(_SPIN)]
-        head = (dots + " " if dots else "") + spin
+        pct = max(0, min(100, int(done * 100 / total)))
+        bw = _bar_width(cols)
+        bar = _bar_text(float(done) / float(total), bw) if bw else ""
+        prefix = ("  " + bar + " " if bar else "  ") + "%d%%" % pct
         eta = ""
         if speed > 0 and pct < 100:
-            left = int(max(0, total - done) / speed)
-            eta = " · 剩%dm%02ds" % (left // 60, left % 60) if left >= 60 else " · 剩%ds" % left
-        body = "(%d%% · %s · %s/s%s)" % (pct, _pair(done, total), _size(speed), eta)
-    else:
-        n = int((time.time() - started) * 2) % 5
-        head = "." * n + (" " if n else "") + _SPIN[frame % len(_SPIN)]
-        body = "(已下载 %s · %s/s)" % (_size(done), _size(speed))
-    line = "  %s %s %s" % (head, label, body)
-    return _cut(line, _cols() - 1)
+            eta = "剩" + _fmt_seconds(max(0, total - done) / speed)
+        pair = _pair(done, total)
+        rate = "%s/s" % _size(speed)
+        candidates = [
+            "%s %s  %s %s %s %s" % (prefix, label, pair, rate, eta, spin),
+            "%s %s  %s %s %s" % (prefix, label, pair, rate, spin),
+            "%s %s  %s %s" % (prefix, label, pair, spin),
+            "%s %s  %s" % (prefix, label, pair),
+            "%s %s %s" % (prefix, label, rate),
+            "%s %s" % (prefix, label),
+        ]
+        avail = cols - _display_width(prefix) - 2
+        if avail >= 6:
+            short = _cut(label, avail)
+            candidates.append("%s %s %s" % (prefix, short, spin))
+            candidates.append("%s %s" % (prefix, short))
+        candidates.append("%s %s" % (prefix, spin))
+        candidates.append(prefix)
+        line = _pick_line(candidates, cols)
+        if bar and _COLOR and bar in line:
+            line = line.replace(bar, _bar_colored(float(done) / float(total), bw), 1)
+        return line
+    prefix = "  " + spin + " "
+    size_txt = _size(done)
+    rate = "%s/s" % _size(speed)
+    candidates = [
+        "%s%s  已下载 %s · %s" % (prefix, label, size_txt, rate),
+        "%s%s  已下载 %s" % (prefix, label, size_txt),
+        "%s已下载 %s · %s" % (prefix, size_txt, rate),
+        "%s已下载 %s" % (prefix, size_txt),
+        prefix + spin,
+    ]
+    avail = cols - _display_width(prefix) - 2
+    if avail >= 6:
+        candidates.insert(2, "%s%s  已下载 %s" % (prefix, _cut(label, avail), size_txt))
+    line = _pick_line(candidates, cols)
+    return line
 
 
 def _download(url, dest, label):
@@ -679,30 +839,53 @@ def _download(url, dest, label):
     done = 0
     total = 0
     part = str(dest) + ".part"
-    with urllib.request.urlopen(req, timeout=120) as resp, open(part, "wb") as fh:
+    use_tty = _tty(sys.stderr)
+    last_draw = 0.0
+    if use_tty:
+        sys.stderr.write("\033[?25l")
+        sys.stderr.flush()
+    try:
+        with urllib.request.urlopen(req, timeout=120) as resp, open(part, "wb") as fh:
+            try:
+                total = int(resp.headers.get("Content-Length") or 0)
+            except Exception:
+                total = 0
+            while True:
+                chunk = resp.read(256 * 1024)
+                if not chunk:
+                    break
+                fh.write(chunk)
+                done += len(chunk)
+                frame += 1
+                if use_tty:
+                    now = time.time()
+                    if frame == 1 or now - last_draw >= 0.1:
+                        sys.stderr.write("\r\033[2K" + _progress_line(label, done, total, started, frame))
+                        sys.stderr.flush()
+                        last_draw = now
+                elif not total or done * 10 // total > (done - len(chunk)) * 10 // total:
+                    _emit("  · %s %d%%" % (label, int(done * 100 / total) if total else 0))
+        os.replace(part, str(dest))
+    except BaseException:
         try:
-            total = int(resp.headers.get("Content-Length") or 0)
+            os.unlink(part)
         except Exception:
-            total = 0
-        while True:
-            chunk = resp.read(256 * 1024)
-            if not chunk:
-                break
-            fh.write(chunk)
-            done += len(chunk)
-            frame += 1
-            if _tty(sys.stderr):
-                sys.stderr.write("\r\033[K" + _progress_line(label, done, total, started, frame))
-                sys.stderr.flush()
-            elif not total or done * 10 // total > (done - len(chunk)) * 10 // total:
-                _emit("  · %s %d%%" % (label, int(done * 100 / total) if total else 0))
-    os.replace(part, str(dest))
-    if _tty(sys.stderr):
-        sys.stderr.write("\r\033[K  " + _c("✓", _GREEN, True) + " " + label + " " + _dim("已下载完 · " + _size(done)) + "\n")
+            pass
+        raise
+    finally:
+        if use_tty:
+            sys.stderr.write("\r\033[2K\033[?25h")
+            sys.stderr.flush()
+    cols = max(20, _cols() - 1)
+    head = "  ✓ "
+    tail = " 已下载完 · " + _size(done)
+    avail = cols - _display_width(head) - _display_width(tail)
+    shown = _cut(label, max(1, avail))
+    if use_tty:
+        sys.stderr.write("  " + _c("✓", _GREEN, True) + " " + shown + _dim(tail) + "\n")
         sys.stderr.flush()
     else:
         _emit("  ✓ %s 已下载完 · %s" % (label, _size(done)))
-
 
 def _safe_extract(zip_path, target):
     with zipfile.ZipFile(str(zip_path)) as zf:

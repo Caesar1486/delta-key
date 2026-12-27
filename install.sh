@@ -4,7 +4,7 @@ set -u
 REPO="Caesar1486/delta-key"
 RAW_BASE="https://raw.githubusercontent.com/$REPO/main"
 REL_BASE="https://github.com/$REPO/releases/latest/download"
-MIRROR_TAG_FALLBACK="v4.1.2"
+MIRROR_TAG_FALLBACK="v4.1.3"
 MIRROR_HOSTS="fastly.jsdelivr.net testingcf.jsdelivr.net gcore.jsdelivr.net cdn.jsdelivr.net"
 MIRROR_BASES=""
 LOADER_FILE="delta_key.py"
@@ -312,77 +312,87 @@ draw_bar() {
     label="$1"; now="$2"; total="$3"; frame="${4:-0}"
     spin=$(spin_char "$frame")
 
-    pct=0; n=0
-    if [ "$total" -gt 0 ]; then
-        pct=$((now * 100 / total))
-        [ "$pct" -gt 100 ] && pct=100
-        [ "$pct" -lt 0 ] && pct=0
-        n=$((pct * 5 / 100))
-    fi
-    dots=""
-    i=0
-    while [ "$i" -lt "$n" ]; do dots="${dots}."; i=$((i + 1)); done
-    if [ -n "$dots" ]; then head="$dots $spin"; headw=$((n + 2)); else head="$spin"; headw=1; fi
-
     speed=0
     if [ "$frame" -gt 0 ]; then
         speed=$((now * 1000 / (frame * TICK_MS)))
     fi
-    speed_txt="—"
+    speed_txt="0B/s"
     [ "$speed" -gt 0 ] && speed_txt="$(size_short "$speed")/s"
 
-    eta=""
-    if [ "$total" -gt 0 ] && [ "$speed" -gt 0 ]; then
-        eta=$(( (total - now) / speed ))
-        [ "$eta" -lt 0 ] && eta=0
-        if [ "$eta" -ge 60 ]; then
-            eta="$((eta / 60))m$((eta % 60))s"
-        else
-            eta="${eta}s"
-        fi
-    fi
-
     if [ "$total" -gt 0 ]; then
+        pct=$((now * 100 / total))
+        [ "$pct" -gt 100 ] && pct=100
+        [ "$pct" -lt 0 ] && pct=0
+        filled=$((pct / 10))
+        bar="["
+        i=0
+        while [ "$i" -lt 10 ]; do
+            if [ "$i" -lt "$filled" ]; then bar="${bar}#"; else bar="${bar}-"; fi
+            i=$((i + 1))
+        done
+        bar="${bar}]"
         pair=$(size_pair_short "$now" "$total")
-        if [ -n "$eta" ]; then
-            body="(${pct}% · $pair · $speed_txt · 剩$eta)"
-        else
-            body="(${pct}% · $pair · $speed_txt)"
+        eta=""
+        if [ "$speed" -gt 0 ] && [ "$pct" -lt 100 ]; then
+            eta=$(( (total - now) / speed ))
+            [ "$eta" -lt 0 ] && eta=0
+            if [ "$eta" -ge 60 ]; then
+                eta="$((eta / 60))m$((eta % 60))s"
+            else
+                eta="${eta}s"
+            fi
         fi
+        body="(${pct}% $pair $speed_txt${eta:+ ETA$eta})"
+        short_body="(${pct}% $pair)"
+        mini_body="(${pct}%)"
     else
+        bar=""
         now_txt=$(size_short "$now")
-        body="(已下载 $now_txt · $speed_txt)"
+        body="($now_txt $speed_txt)"
+        short_body="($now_txt)"
+        mini_body=""
     fi
 
-    if [ "$total" -gt 0 ]; then
-        short_body="(${pct}% · $pair · $speed_txt)"
+    lead=""
+    [ -n "$bar" ] && lead="$bar "
+    if [ $((2 + ${#lead} + ${#label} + 1 + ${#body})) -lt "$COLS" ]; then
+        line="  ${lead}${label} ${body}"
     else
-        short_body="(${pct}%)"
-    fi
-
-    if [ $((${#head} + ${#body} + ${#label} + 4)) -lt "$COLS" ]; then
-        line="  $head $label $body"
-    elif [ $((${#head} + ${#body} + 4)) -lt "$COLS" ]; then
-        line="  $head $body"
-    elif [ $((${#head} + ${#short_body} + 4)) -lt "$COLS" ]; then
-        line="  $head $short_body"
-    elif [ $((${#head} + 8)) -lt "$COLS" ]; then
-        line="  $head (${pct}%)"
-    else
-        line="  $head"
+        len_no_label=$((2 + ${#lead} + ${#short_body}))
+        avail=$((COLS - 1 - len_no_label - 1))
+        if [ "$avail" -ge 6 ]; then
+            s_label="$label"
+            while [ "${#s_label}" -gt "$avail" ]; do s_label="${s_label%?}"; done
+            if [ "$s_label" != "$label" ]; then
+                while [ "${#s_label}" -gt $((avail - 2)) ]; do s_label="${s_label%?}"; done
+                s_label="${s_label}.."
+            fi
+            line="  ${lead}${s_label} ${short_body}"
+        elif [ "$len_no_label" -lt "$COLS" ]; then
+            line="  ${lead}${short_body}"
+        elif [ -n "$mini_body" ] && [ $((2 + ${#lead} + ${#mini_body})) -lt "$COLS" ]; then
+            line="  ${lead}${mini_body}"
+        elif [ -n "$bar" ]; then
+            line="  ${lead% }"
+        else
+            line="  $spin"
+        fi
     fi
     [ "$line" = "${LAST_LINE:-}" ] && return 0
     LAST_LINE="$line"
-    printf '\r%s\033[K' "$line"
+    printf '\r\033[2K%s' "$line"
 }
 
 draw_probe() {
     label="$1"; frame="${2:-0}"
     spin=$(spin_char "$frame")
-    line="  $spin $label 正在连接…"
+    line="  $spin $label ..."
+    if [ "${#line}" -ge "$COLS" ]; then
+        line="  $spin ..."
+    fi
     [ "$line" = "${LAST_LINE:-}" ] && return 0
     LAST_LINE="$line"
-    printf '\r%s\033[K' "$line"
+    printf '\r\033[2K%s' "$line"
 }
 
 fetch_show() {
@@ -424,10 +434,10 @@ fetch_show() {
     now=$(file_size "$dest")
     if [ "$rc" -eq 0 ] && [ "$now" -gt 0 ]; then
         draw_bar "$label" "$now" "$total" "$frame"
-        printf '\033[?25h\r\033[K'
+        printf '\033[?25h\r\033[2K'
         return 0
     fi
-    printf '\033[?25h\r\033[K'
+    printf '\033[?25h\r\033[2K'
     return 1
 }
 
