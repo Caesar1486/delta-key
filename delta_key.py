@@ -17,7 +17,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-VERSION = "4.1.6"
+VERSION = "4.1.7"
 BASE_DIR = Path(__file__).resolve().parent
 DEPS_DIR = BASE_DIR / ".deps" / ("py%d%d" % (sys.version_info[0], sys.version_info[1]))
 MIN_ENGINE = (3, 10)
@@ -1307,7 +1307,39 @@ def _core_manifest():
     return core_dir, key, pyver, modules, runtime
 
 
+def _preload_android_libpython():
+    if not _is_android():
+        return True
+    try:
+        import ctypes
+    except Exception:
+        return False
+    mode = getattr(ctypes, "RTLD_GLOBAL", 0x100)
+    ver = "%d.%d" % sys.version_info[:2]
+    major = str(sys.version_info[0])
+    dirs = []
+    for item in (os.environ.get("PREFIX") or "", str(Path(sys.prefix) / "lib"), "/data/data/com.termux/files/usr/lib"):
+        if item and item not in dirs:
+            dirs.append(item)
+    for libdir in dirs:
+        for pattern in ("libpython%s.so*" % ver, "libpython%s.so*" % major):
+            for cand in sorted(Path(libdir).glob(pattern)):
+                try:
+                    ctypes.CDLL(str(cand), mode=mode)
+                    return True
+                except Exception:
+                    pass
+    for name in ("libpython%s.so" % ver, "libpython%s.so.1.0" % ver, "libpython%s.so" % major):
+        try:
+            ctypes.CDLL(name, mode=mode)
+            return True
+        except Exception:
+            pass
+    return False
+
+
 def _run_core():
+    _preload_android_libpython()
     core_dir, key, pyver, modules, runtime = _core_manifest()
     core_path = str(core_dir)
     if core_path not in sys.path:

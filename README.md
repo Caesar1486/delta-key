@@ -91,9 +91,9 @@ pkg install -y python curl ca-certificates
 cd ~
 rm -f dk-install.sh dk-install.sh.part
 for u in \
-  https://fastly.jsdelivr.net/gh/Caesar1486/delta-key@v4.1.6/install.sh \
-  https://testingcf.jsdelivr.net/gh/Caesar1486/delta-key@v4.1.6/install.sh \
-  https://gcore.jsdelivr.net/gh/Caesar1486/delta-key@v4.1.6/install.sh; do
+  https://fastly.jsdelivr.net/gh/Caesar1486/delta-key@v4.1.7/install.sh \
+  https://testingcf.jsdelivr.net/gh/Caesar1486/delta-key@v4.1.7/install.sh \
+  https://gcore.jsdelivr.net/gh/Caesar1486/delta-key@v4.1.7/install.sh; do
   echo "尝试 $u"
   if curl -fsSL --connect-timeout 8 -m 45 -o dk-install.sh.part "$u"; then
     mv dk-install.sh.part dk-install.sh
@@ -102,6 +102,8 @@ for u in \
 done
 sh dk-install.sh
 ```
+
+Android 核心包内的 PyArmor 运行时已加入对应版本的 `libpython3.X.so` 依赖和 Termux 库路径，启动器在加载加密核心前也会把 `libpython` 预加载到全局符号表，避免 Termux 上出现 `dlopen failed: cannot locate symbol`。
 
 安装脚本会依次完成：下载 `delta_key.py` 与 `core/android_arm64/py<版本>.zip`，安装依赖，调用 `--setup` 安装系统 Chromium 与 Playwright 驱动，最后打开终端面板。首次安装 `--setup` 会通过 `pkg` 安装 `x11-repo`、`chromium`、`nodejs`、`python-greenlet`、`python-cryptography`，并用 pip 安装 `requests`、`websocket-client`、`pyee` 与 Playwright。脚本不会下载 1.3 GB 的 Camoufox 浏览器。
 
