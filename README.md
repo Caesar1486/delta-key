@@ -1,96 +1,273 @@
 # Delta Key
 
+[![Release](https://img.shields.io/github/v/release/Caesar1486/delta-key?style=flat-square)](https://github.com/Caesar1486/delta-key/releases)
+[![Downloads](https://img.shields.io/github/downloads/Caesar1486/delta-key/total?style=flat-square)](https://github.com/Caesar1486/delta-key/releases)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%E2%80%933.14-3776ab.svg?style=flat-square)](https://www.python.org/)
-[![Version](https://img.shields.io/badge/version-4.1.0-brightgreen.svg?style=flat-square)]
+[![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows%20%7C%20Termux-4c566a.svg?style=flat-square)](#支持平台)
 
-LootLabs → Platoboost（Delta）密钥工具。输入专属分享链接与 LootLabs Cookie，自动完成 Cloudflare Turnstile 验证、WebSocket 目标地址解析与 Platoboost 状态查询，输出 `FREE_` 开头的 32 位十六进制卡密。
+LootLabs → Platoboost（Delta）密钥工具。输入 LootLabs 分享链接与可选的 LootLabs Cookie，程序自动完成 Cloudflare Turnstile 验证、WebSocket 地址解析与 Platoboost 状态查询，在终端面板或命令行输出 `FREE_` 开头的 32 位十六进制密钥。
 
-v4.1.0 采用原生保护发行：核心模块去除注释与 docstring 后交给 PyArmor 9.3.2 分块混淆，按平台与 Python 次版本生成原生运行时；启动器 `delta_key.py` 负责环境检查、依赖与 Camoufox 浏览器安装、运行时校验和面板启动。
+- 终端面板：菜单选择、分页密钥中心、缓存秒解、进度条与剪贴板复制
+- 命令行调用：支持 JSON 输出与无交互模式，适合脚本集成
+- 本地保险库：链接、Cookie、缓存与记录经 AES-256-GCM 加密保存
+- 核心保护：核心模块以 PyArmor 保护字节码与原生运行时发布
+- 多平台：Linux、macOS、Windows、Android Termux，共 6 种 64 位目标
 
-## 特性
+## 目录
 
-- **开箱即用**：安装脚本自动准备 64 位 Python 3.10–3.14、Python 依赖与 Camoufox 浏览器；日常运行时发现缺失的依赖或浏览器也会自动补装
-- **原生保护核心**：仓库不保存核心模块明文；15 个混淆模块由原生运行时（`.so` / `.pyd`）加载，启动器按清单校验版本、平台与完整性
-- **秒解路径**：结果缓存直接出钥，核心耗时 0.0s，界面约 0.36s 刷新出钥；ticket 缓存约 1s；全新链接 20–45s
-- **终端面板**：数字选项 + 回车确认，↑↓ 滚动，单行点状旋转进度条与 `█/░` 阶段进度，适配 720×1612 竖屏
-- **密钥中心**：总览、记录、缓存、引擎、保险库五个分页，可查看、复制、切换链接
-- **多平台**：Linux、macOS、Windows 10/11 x64、Android Termux，共 6 种 64 位目标；提供 `install.sh`、`install.ps1` 与 `start.bat`
-- **Python 版本范围**：运行环境要求 Python 3.10–3.14（64 位）；低版本或过新版本会自动寻找并切换到本机已安装的受支持解释器
+- [你需要准备什么](#你需要准备什么)
+- [手把手安装与使用](#手把手安装与使用)
+- [Cookie：作用与获取方法](#cookie作用与获取方法)
+- [运行流程](#运行流程)
+- [支持平台](#支持平台)
+- [命令行用法](#命令行用法)
+- [面板说明](#面板说明)
+- [核心保护与本地保险库](#核心保护与本地保险库)
+- [文件结构](#文件结构)
+- [常见问题](#常见问题)
+- [使用边界](#使用边界)
+- [License](#license)
 
-## 安装
+## 你需要准备什么
 
-### Linux / macOS / Android Termux
+| 项目 | 要求 |
+| --- | --- |
+| 操作系统与架构 | 64 位 Linux（x86_64 / arm64）、macOS（Intel / Apple Silicon）、Windows 10/11（x64）或 Android Termux（arm64） |
+| Python | 64 位 Python 3.10–3.14；安装脚本会自动查找，缺失时按系统包管理器或 `winget`/`choco` 安装 |
+| 终端 | 支持 ANSI 与方向键的交互终端；Windows 建议使用 Windows Terminal 或 PowerShell |
+| 网络 | 首次安装需要访问 GitHub、jsDelivr、PyPI（或镜像源）与 Camoufox 发布资源；运行需要访问 `links.lootlabs.gg`、Cloudflare 与 Platoboost |
+| 磁盘 | 建议预留 2 GB 以上；Camoufox 浏览器缓存约 1.3 GB，程序与依赖占用几十 MB |
+| 权限 | 普通用户权限即可；Linux/macOS 在系统缺少 Python 且需要用包管理器安装时可能要求 `sudo` 密码 |
+| 输入 | 一个完整的 LootLabs 分享链接（`https://links.lootlabs.gg/s?...`）；LootLabs Cookie 可选，详见下一节 |
+| 第三方依赖 | `requests>=2.31.0`、`websocket-client>=1.6.0`、`cryptography>=42.0.0`、`camoufox==0.5.9`，由 `--setup` 自动安装到程序目录的 `.deps/pyXY/` |
+
+Python 3.10–3.14 的每个次版本都有独立的核心运行时包，安装脚本会按当前解释器版本下载对应的一份。程序不写入系统 Python 环境，依赖与浏览器缓存均放在用户目录下。
+
+## 手把手安装与使用
+
+### 第 1 步：运行安装脚本
+
+**Linux / macOS / Android Termux**
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Caesar1486/delta-key/main/install.sh | sh
 ```
 
-安装脚本会依次完成：识别平台 → 检查/安装 64 位 Python 3.10–3.14 → 通过 jsDelivr 精确版本镜像下载 `delta_key.py` 与当前平台/当前 Python 版本的加密核心包（失败时回退 GitHub）→ 校验并解压到 `core/<平台>/py<版本>/` → 执行 `python delta_key.py --setup` 安装依赖和 Camoufox 浏览器 → 打开面板。默认安装到 `~/delta-key`，重复运行即可更新，`.vault/`、`config.json`、`.deps/` 会保留。
-
-Termux 下若没有 `curl`，先执行 `pkg install curl`。脚本用 `pkg install python` 安装 Python，当前 Termux 仓库版本在 3.10–3.14 范围内即可。
-
-可用参数：
+Termux 若没有 `curl`，先执行：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Caesar1486/delta-key/main/install.sh | sh -s -- --dir ~/apps/delta-key
-curl -fsSL https://raw.githubusercontent.com/Caesar1486/delta-key/main/install.sh | sh -s -- --no-run
+pkg install curl
 ```
 
-- `--dir PATH`：指定安装目录
-- `--no-run`：只下载、装环境并自检，不进入面板
-
-### Windows 10/11（x64）
-
-在 PowerShell 中运行：
+**Windows 10/11 x64（PowerShell）**
 
 ```powershell
 irm https://raw.githubusercontent.com/Caesar1486/delta-key/main/install.ps1 | iex
 ```
 
-脚本优先使用 `py` 启动器寻找 64 位 Python 3.10–3.14；找不到时用 `winget` 或 `choco` 安装 Python 3.12，随后下载启动器与 `windows_x64` 核心包、执行 `--setup` 并进入面板。默认安装到 `%USERPROFILE%\delta-key`。安装完成后可双击目录中的 `start.bat` 打开面板，或手动运行：
+安装过程会依次执行：
+
+1. 识别系统与 CPU 架构，检查 64 位 Python 3.10–3.14，缺失时尝试自动安装
+2. 下载 `delta_key.py` 与当前平台、当前 Python 次版本对应的核心包（优先 jsDelivr，失败时回退 GitHub Release）
+3. 校验并解压核心包到 `core/<平台>/py<版本>/`
+4. 执行 `--setup`，把 Python 依赖装入 `.deps/pyXY/` 并准备 Camoufox 浏览器
+5. 自检通过后直接打开终端面板
+
+默认安装目录为 `~/delta-key`（Windows 为 `%USERPROFILE%\delta-key`）。终端出现 `环境就绪` 与 `安装完成。` 即表示安装成功。
+
+首次安装需要下载约 1.3 GB 的 Camoufox 浏览器，耗时取决于网络。中途关闭终端后重新运行同一条安装命令即可继续，已下载的浏览器缓存会保留。
+
+### 第 2 步：首次配置
+
+首次启动且没有保存链接与 Cookie 时，面板直接进入引导：
+
+1. 粘贴完整的 LootLabs 分享链接，按回车。
+2. 按提示粘贴 LootLabs Cookie，按回车。输入过程不回显；已有保存值时直接回车可沿用；没有 Cookie 时可留空跳过。
+3. 程序自动开始解析，显示阶段进度与百分比。全新链接通常需要 25–38 秒。
+4. 成功后显示 `FREE_` 开头的密钥；按 `c` 复制，按 `Enter` 继续，按 `q` 回主菜单。
+
+链接与 Cookie 会写入本地加密保险库，下次启动无需重新输入。
+
+### 第 3 步：日常使用
+
+打开终端执行：
+
+```bash
+cd ~/delta-key
+python3 delta_key.py
+```
+
+Windows：
 
 ```powershell
 cd $HOME\delta-key
 py -3 delta_key.py
 ```
 
-可用环境变量：`DELTA_KEY_DIR`（安装目录）、`DELTA_KEY_NO_RUN=1`（安装后不进入面板）。
+也可以直接双击安装目录中的 `start.bat`。进入面板后：
+
+- 选择 `01 一键秒解`：使用已保存的链接与 Cookie 解析；结果缓存命中时直接返回密钥。
+- 选择 `02 输入链接`：更换并加密保存链接。
+- 选择 `03 更新 Cookie`：更换或清除 Cookie。
+- 选择 `04 密钥中心`：查看记录、缓存、引擎状态与保险库信息。
+- 选择 `09 退出`，或按 `q`：关闭浏览器与面板。
+
+### 第 4 步：更新与卸载
+
+- **更新**：重新运行第 1 步的安装命令，或重新下载最新 Release。程序文件与核心包会更新，`.vault/`、`config.json`、`.deps/` 保留。
+- **自定义目录**（Linux / macOS / Termux）：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Caesar1486/delta-key/main/install.sh | sh -s -- --dir ~/apps/delta-key
+```
+
+- **只安装不启动**：在命令末尾追加 `--no-run`；Windows 可设置 `$env:DELTA_KEY_NO_RUN = "1"` 后再运行安装脚本。
+- **卸载**：删除安装目录即可移除程序、核心包、依赖与本地保险库。浏览器缓存位于用户缓存目录，如需彻底清理可一并删除 Camoufox 缓存目录。
 
 ### 手动安装
 
-1. 从 [Releases](https://github.com/Caesar1486/delta-key/releases) 下载 `delta_key.py` 和对应平台的 `delta_core_<平台>_py<版本>.zip`（平台与版本对照见下表）
-2. 将压缩包解压到程序目录下的 `core/<平台>/py<版本>/`，目录内应直接看到 `manifest.json`、`dk_*.py` 与 `pyarmor_runtime_000000/`
-3. 运行 `python delta_key.py --setup` 安装依赖并下载浏览器，再运行 `python delta_key.py` 打开面板
+不方便运行安装脚本时，可以手动放置文件：
 
-| 系统 | 平台键 |
-| --- | --- |
-| Windows 10/11 x64 | `windows_x64` |
-| Linux x86_64 | `linux_x64` |
-| Linux arm64 | `linux_arm64` |
-| macOS Intel | `macos_x64` |
-| macOS Apple Silicon | `macos_arm64` |
-| Android Termux arm64 | `android_arm64` |
-
-启动器只依赖标准库，语法按 Python 3.8 编写用于在过旧解释器上给出提示并切换到受支持版本；核心运行时覆盖 Python 3.10–3.14，超出范围会提示重新安装，不再支持 3.8、3.9 与 3.15+。
-
-## 快速开始
-
-首次启动没有链接和 Cookie 时会直接进入引导：
-
-1. 粘贴完整 LootLabs 分享链接（`https://links.lootlabs.gg/s?...`），回车
-2. 粘贴 LootLabs Cookie，回车（不回显，自动去掉 `Cookie:` 前缀）
-3. 自动开始解析，完成后显示 `FREE_...` 卡密并尝试复制到剪贴板
-
-之后启动只需选择 `01 一键秒解` 并回车。
-
-### 命令行调用
+1. 从 [Releases](https://github.com/Caesar1486/delta-key/releases) 下载 `delta_key.py` 与对应平台、对应 Python 版本的核心压缩包 `delta_core_<平台键>_py<版本>.zip`。
+2. 建立目录 `core/<平台键>/py<版本>/`，例如 Linux x86_64 + Python 3.12 对应 `core/linux_x64/py312/`，把压缩包内文件解压到该目录；目录内应直接包含 `manifest.json`、`dk_*.py`、`dv_*.py`、`ui_*.py` 与 `pyarmor_runtime_000000/`。
+3. 在程序目录执行：
 
 ```bash
-python3 delta_key.py -c "uid=...;__stripe_mid=...;__stripe_sid=..." "https://links.lootlabs.gg/s?..."
+python3 delta_key.py --setup
+python3 delta_key.py
 ```
 
-标准输出只有密钥，进度日志走 stderr：
+平台键与 Python 版本必须和当前解释器一致，否则启动器会提示缺少运行时或版本不匹配。
+
+## Cookie：作用与获取方法
+
+### Cookie 是什么
+
+Cookie 是浏览器访问 `links.lootlabs.gg` 时保存的会话数据，通常包含 `uid`、`__stripe_mid`、`__stripe_sid` 等字段，用来标识当前 LootLabs 登录会话。它相当于临时登录凭据，不等同于账号密码，也有有效期。
+
+Delta Key 将 Cookie 作为请求头，仅用于访问 `links.lootlabs.gg`。部分链接可以不携带 Cookie 解析；当页面要求登录会话、返回 403 或会话失效时，需要填入有效的 LootLabs Cookie。
+
+Cookie 可以留空，也可以随时通过主菜单 `03 更新 Cookie` 更换。保存后的 Cookie 会进入 AES-256-GCM 加密保险库。
+
+### 如何获取 Cookie
+
+推荐在电脑浏览器中操作（Chrome、Edge 或 Firefox 均可），并先登录 LootLabs：
+
+1. 打开 `https://links.lootlabs.gg/`，等待页面加载完成。
+2. 按 `F12` 打开开发者工具，切换到 **Network（网络）** 面板。
+3. 刷新页面，在请求列表中找到发往 `links.lootlabs.gg` 的请求（可按 `lootlabs` 过滤，通常是第一个文档请求或 `s?...` 请求）。
+4. 选中该请求，打开 **Headers（标头）**，找到 **Request Headers（请求标头）** 中的 `Cookie` 一行。
+5. 复制 `Cookie` 的完整值，形如：
+
+```text
+uid=...; __stripe_mid=...; __stripe_sid=...
+```
+
+6. 把整段文本粘贴到面板的 Cookie 输入框，或传给命令行参数 `-c`。面板会自动去掉开头的 `Cookie:` 前缀。
+
+如果 Request Headers 中看不到 Cookie，可以改用 **Application（应用）→ Storage → Cookies → `https://links.lootlabs.gg`**，把需要的字段按 `name=value; name2=value2` 的格式拼接。Firefox 对应 **Storage → Cookies**。
+
+注意：
+
+- 请使用自己浏览器里的 Cookie，不要粘贴他人提供的 Cookie。
+- Cookie 具有登录态效力，不要发到群聊、Issue、截图或公开日志中。
+- Cookie 过期或被服务端注销后，重新按上述步骤获取，并在面板中选择 `03 更新 Cookie`。
+- 手机浏览器通常不提供完整的开发者工具；可先在电脑浏览器登录同一 LootLabs 账号，获取 Cookie 后粘贴到面板。如果提示会话无效，改在运行程序的设备上用支持开发者工具的浏览器重新获取。
+
+## 运行流程
+
+### 安装阶段
+
+```text
+install.sh / install.ps1
+  ├─ 识别系统与架构
+  ├─ 检查 64 位 Python 3.10–3.14，必要时安装
+  ├─ 下载 delta_key.py 与 core/<平台>/py<版本>.zip
+  ├─ 校验压缩包并解压到 core/<平台>/py<版本>/
+  ├─ python delta_key.py --setup
+  │    ├─ 安装 requests / websocket-client / cryptography / camoufox 到 .deps/pyXY/
+  │    └─ 获取 Camoufox 浏览器
+  └─ 启动终端面板
+```
+
+### 启动阶段
+
+```text
+python delta_key.py
+  ├─ 查找受支持的 64 位 Python 3.10–3.14
+  ├─ 读取 core/<平台>/py<版本>/manifest.json
+  ├─ 校验平台、Python 次版本、模块文件与原生运行时
+  ├─ 通过 pyarmor_runtime 加载 15 个受保护模块块
+  └─ 运行核心 main()：进入终端面板或命令行模式
+```
+
+### 解析流程
+
+```text
+输入链接与 Cookie（首次或更换时）
+  │
+  ├─ 结果缓存：key 尚未过期 → 直接返回密钥
+  │
+  ├─ ticket 缓存：已有目标地址 → 查询 Platoboost 会话状态
+  │    └─ 已出钥或在有效期内 → 返回密钥
+  │
+  └─ 完整流程
+       ├─ 请求 LootLabs 分享页，取得会话参数
+       ├─ Camoufox 打开验证页面，完成 Cloudflare Turnstile
+       ├─ 提交验证并解析 WebSocket 消息，取得 Platoboost 目标地址
+       ├─ 浏览器打开 Platoboost 页面并按状态推进
+       └─ 提取 FREE_ 开头的密钥，写入结果缓存与历史记录
+```
+
+结果缓存命中时不会启动浏览器，核心耗时接近 0 秒；ticket 仍在有效期内时只查询一次 Platoboost 状态接口，约 1 秒；全新链接需要完成完整验证流程。密钥过期时间由服务端返回，剩余时间按当前时间实时递减。
+
+`--no-cache` 会跳过结果缓存与 ticket 缓存，强制走完整流程。
+
+## 支持平台
+
+| 平台 | 架构 | 平台键 | 安装方式 | 验证状态 |
+| --- | --- | --- | --- | --- |
+| Linux | x86_64 | `linux_x64` | `install.sh` | 已实机验证：安装脚本、Python 3.10–3.14 核心加载、`--setup`/`--doctor` |
+| Linux | arm64 | `linux_arm64` | `install.sh` | 运行时已构建，未实机验证 |
+| Android Termux | arm64 | `android_arm64` | `install.sh` | 运行时已构建，未实机验证 |
+| macOS | Intel | `macos_x64` | `install.sh` | 运行时已构建，未实机验证 |
+| macOS | Apple Silicon | `macos_arm64` | `install.sh` | 运行时已构建，未实机验证 |
+| Windows 10/11 | x64 | `windows_x64` | `install.ps1`、`start.bat` | 运行时已构建，未实机验证 |
+
+每个平台提供 Python 3.10、3.11、3.12、3.13、3.14 五个核心包，共 30 个组合。每个组合绑定对应的平台与 Python 次版本，不能混用。
+
+不在支持范围的环境：32 位 x86、Windows ARM64、Linux armv7、Linux riscv64，以及 Python 3.10 以下或 3.15 以上版本。
+
+Python 与依赖说明：
+
+- 启动器使用标准库，语法兼容 Python 3.8，仅用于在版本不匹配时给出提示并切换到受支持的 Python。
+- 自动查找顺序：`python3.13` → `3.12` → `3.11` → `3.14` → `3.10` → `python3` → `python`；Windows 下依次使用 `py -3.13`、`-3.12` 等。
+- 依赖安装在程序目录的 `.deps/pyXY/`，按 Python 次版本隔离。
+- 浏览器优先执行 `python -m camoufox fetch`；遇到 GitHub API 403 或下载失败时，从 Camoufox 官方 GitHub Release 下载对应平台压缩包，校验路径后解压到 Camoufox 缓存目录。
+
+## 命令行用法
+
+不带参数直接运行进入终端面板；带链接、`--no-input` 或 `--json` 时走命令行模式。
+
+```bash
+python3 delta_key.py [url] [选项]
+```
+
+直接传入链接与 Cookie：
+
+```bash
+python3 delta_key.py -c "uid=...; __stripe_mid=...; __stripe_sid=..." "https://links.lootlabs.gg/s?..."
+```
+
+也可以使用环境变量：
+
+```bash
+export LOOTLABS_COOKIE="uid=...; __stripe_mid=...; __stripe_sid=..."
+python3 delta_key.py "https://links.lootlabs.gg/s?..."
+```
+
+标准输出只写密钥，进度日志写 stderr：
 
 ```bash
 python3 delta_key.py -c "$COOKIE" "$LINK" 2>/dev/null
@@ -103,177 +280,171 @@ python3 delta_key.py --no-input
 python3 delta_key.py --no-input --json
 ```
 
-### 检查与修复环境
+检查与修复环境：
 
 ```bash
 python3 delta_key.py --setup
 python3 delta_key.py --doctor
 ```
 
-`--setup` 会检查 Python、依赖、浏览器与原生保护核心，缺什么装什么；`--doctor` 输出依赖版本、浏览器路径、配置、保险库与缓存状态。
+`--setup` 检查 Python、依赖、浏览器与核心运行时，缺什么装什么；`--doctor` 输出依赖版本、浏览器路径、配置、保险库与缓存状态。
 
-## 面板操作
+参数列表：
+
+```text
+url                    LootLabs 链接；省略时使用已保存链接
+-c, --cookie COOKIE    LootLabs Cookie；也可用环境变量 LOOTLABS_COOKIE
+--setup                检查并自动安装依赖与 Camoufox 浏览器
+--doctor               检查 Python、依赖、浏览器、配置与保险库
+--no-cache             忽略结果与 ticket 缓存，完整重跑 LootLabs
+--no-input             跳过交互询问，直接使用参数和已保存配置
+--json                 以 JSON 输出结果，进度日志仍走 stderr
+--timeout SECONDS      等待 WebSocket 的秒数，默认读取配置（90）
+--debug                失败时保存截图与 HTML 到 debug/
+--tui                  强制启动终端面板
+--cli                  强制使用命令行模式
+-h, --help             显示帮助
+-V, --version          显示版本
+```
+
+`--json` 输出字段：`ok`、`key`、`minutesLeft`、`source`、`elapsed`、`saved_at`、`expires_at`，部分场景附带 `targetHost`。输出不包含完整链接与 Platoboost ticket。
+
+退出码：`0` 成功，`1` 运行失败，`2` 参数或配置错误。
+
+## 面板说明
 
 主菜单：
 
 | 序号 | 功能 | 说明 |
 | --- | --- | --- |
-| 01 | 一键秒解 | 使用已保存链接与 Cookie，结果缓存命中直接出钥 |
-| 02 | 输入链接 | 更换并加密保存链接，可直接进入解析 |
-| 03 | 更新 Cookie | 更换并加密保存 Cookie |
-| 04 | 密钥中心 | 总览 · 记录 · 缓存 · 引擎 · 保险库 |
-| 05 | 引擎预热 | 让 Camoufox 在后台提前启动 |
-| 06 | 复制密钥 | 复制最近一次拿到的密钥 |
+| 01 | 一键秒解 | 使用已保存链接与 Cookie；结果缓存命中时直接出钥 |
+| 02 | 输入链接 | 更换并加密保存链接，可立即解析 |
+| 03 | 更新 Cookie | 更换或清除加密保存的 Cookie |
+| 04 | 密钥中心 | 总览、记录、缓存、引擎、保险库 |
+| 05 | 引擎预热 | 在后台提前启动 Camoufox |
+| 06 | 复制密钥 | 复制最近一次获得的密钥 |
 | 07 | 偏好设置 | 缓存、自动复制、常驻预热、历史条数 |
 | 08 | 清除数据 | 按项清除 Cookie、链接、缓存、记录 |
 | 09 | 退出 | 关闭浏览器并退出面板 |
 
 按键约定：
 
-- 主菜单：`↑↓` 或 `1-9` 选中，`Enter` 确认，`r` 刷新，`q` 退出
-- 密钥中心：`←→` / `Tab` / `Home` / `End` 切页，`↑↓` 滚动列表，数字选中条目后按 `Enter` 查看详情、复制或立即秒解，`c` 复制密钥，`r` 刷新，`q` 返回
-- 结果卡：`c` 复制密钥，`Enter` 继续，`q` 回主菜单
-- 输入页：`q` 取消；Cookie 输入不回显；回车留空表示沿用已保存值
-- 进度页：阶段百分比 + `█/░` 进度条；步骤文字过长时按终端宽度截断
+- 主菜单：`↑↓` 或 `1-9` 选中，`Enter` 确认，`r` 刷新，`q` 退出。
+- 密钥中心：`←→` / `Tab` / `Home` / `End` 切页，`↑↓` 滚动列表，数字选中条目后按 `Enter` 查看详情、复制或立即秒解，`c` 复制密钥，`r` 刷新，`q` 返回。
+- 结果卡：`c` 复制密钥，`Enter` 继续，`q` 回主菜单。
+- 输入页：`q` 取消；Cookie 输入不回显；回车留空表示沿用已保存值。
+- 进度页：阶段百分比、`█/░` 进度条；步骤文字按终端宽度截断。
 
-## 速度说明
+速度参考（Linux x86_64 实测）：
 
-| 场景 | 实测耗时 | 说明 |
+| 场景 | 耗时 | 说明 |
 | --- | --- | --- |
-| 同一链接、24 小时内再次查询 | 核心 0.0s，界面约 0.36s | 结果缓存直接返回，密钥剩余时间随真实时间递减 |
+| 同一链接、密钥有效期内再次查询 | 核心 0.0s，界面约 0.36s | 结果缓存直接返回，剩余时间按真实时间递减 |
 | ticket 仍在有效期内 | 约 1s | 只查询一次 Platoboost 状态接口 |
-| 全新链接 | 约 25–38s | 启动 Camoufox、加载 Cloudflare Turnstile 并等待验证通过 |
+| 全新链接 | 约 25–38s | 启动 Camoufox、加载 Turnstile 并等待验证通过 |
 
-结果缓存命中时不会启动或等待浏览器：面板先查保险库里的结果与 ticket 缓存，命中后直接跳到结果卡，后台预热继续独立进行。全新链接的耗时主要卡在 Turnstile 页面加载与验证；token 与任务 urid 绑定，不能跨链接复用（服务端返回 403）。
+## 核心保护与本地保险库
 
-## 运行环境与平台
+### 核心模块
 
-| 平台 | 架构 | 平台键 | 安装方式 | 状态 |
-| --- | --- | --- | --- | --- |
-| Linux | x86_64 | `linux_x64` | `install.sh` | Python 3.10–3.14 核心加载已实测；3.12 完整安装与面板启动已实测 |
-| Linux | arm64 | `linux_arm64` | `install.sh` | 已构建；未在 arm64 实机测试 |
-| Android Termux | arm64 | `android_arm64` | `install.sh` | 已构建；未在 Termux 实机测试 |
-| macOS | Intel | `macos_x64` | `install.sh` | 已构建；未在 macOS 实机测试 |
-| macOS | Apple Silicon | `macos_arm64` | `install.sh` | 已构建；未在 macOS 实机测试 |
-| Windows 10/11 | x64 | `windows_x64` | `install.ps1`、`start.bat` | 已构建；未在 Windows 实机测试 |
+核心模块 `delta_vault`、`delta_key`、`delta_ui` 在构建时去除注释与 docstring，`DeltaPanel` 拆成 5 个 mixin，再拆成 15 个模块块，由 PyArmor 9.3.2 混淆并绑定到平台原生运行时（`pyarmor_runtime.so` / `.pyd`）。
 
-已移除 32 位 x86、Windows ARM64、Linux armv7 与 riscv64：这些环境没有官方 Camoufox 浏览器包，或原生运行时与浏览器环境不完整。
+仓库中保存启动器 `delta_key.py`、安装脚本与 `core/<平台键>/py<版本>.zip`。每个压缩包包含 `manifest.json`、15 个受保护模块块与 `pyarmor_runtime_000000/`。启动器读取清单并校验版本、平台、Python 次版本、模块文件与运行时存在性，加载顺序为 `delta_vault` → `delta_key` → `delta_ui`，同一模块的多个块合并到独立命名空间后交给核心 `main`。
 
-Python 与依赖：
-
-- 运行环境：64 位 Python 3.10–3.14
-- 启动器：语法兼容 Python 3.8，仅用标准库，用于在过低或过高版本上提示并自动切换；`--version`、`--help` 不触发环境安装
-- 核心运行时：每个 Python 次版本单独生成，不能跨次版本混用
-- 自动切换顺序：`python3.13` → `3.12` → `3.11` → `3.14` → `3.10` → `python3` → `python`；Windows 下用 `py -3.13`、`-3.12` 等依次探测
-- 第三方依赖：`requests>=2.31.0`、`websocket-client>=1.6.0`、`cryptography>=42.0.0`、`camoufox==0.5.9`
-- 依赖安装到程序目录的 `.deps/pyXY/`，不修改系统 Python 环境；每个 Python 次版本使用独立目录
-- 浏览器：优先执行 `python -m camoufox fetch`；遇到 GitHub API 403 或 fetch 失败时，直接从 Camoufox 官方 GitHub Release 下载对应平台压缩包（约 1.2 GB），校验路径后解压到 Camoufox 缓存目录
-
-## 加密模型
-
-### 原生保护核心
-
-核心由仓库外的 `build_native.py` 生成，仓库只提交产物：
-
-- 构建时对 `delta_vault`、`delta_key`、`delta_ui` 做 AST 去 docstring、去注释处理；`DeltaPanel` 拆成 5 个 mixin，三个模块共拆为 15 个模块块，保证单块体积符合 PyArmor trial 限制
-- 每个模块块由 PyArmor 9.3.2 混淆为受保护字节码，并绑定到对应平台与 Python 次版本的原生运行时（`pyarmor_runtime.so` / `.pyd`）；共 6 个平台 × 5 个 Python 版本（3.10–3.14），每个组合一个约 0.5–0.7 MB 的压缩包
-- 安装脚本只下载当前平台与当前 Python 版本对应的压缩包，解压到 `core/<平台>/py<版本>/`；压缩包内包含 `manifest.json`、15 个混淆块和 `pyarmor_runtime_000000/`
-- 启动器读取清单，校验版本、平台、Python 次版本、模块文件与运行时存在性；按 `delta_vault` → `delta_key` → `delta_ui` 顺序加载，同一模块的多个块合并到独立命名空间后交给核心 `main`，不落盘明文源码
-- 源码不进入公开仓库，发布包不包含 `delta_core.dat` 或旧 `DK50` 密钥分片；被修改、缺失运行时或版本不匹配时直接退出
-
-保护边界：PyArmor 原生运行时比纯 Python 内存解密更难直接提取与修改，核心代码不再以明文 `.py` 形式出现在安装包；但离线程序在运行时仍要在内存中还原可执行字节码，无法做到数学意义上的绝对不可逆。当前使用 PyArmor 9.3.2 trial 版生成，trial 仅适用于非商业分发；商业发行或更高强度需购买 PyArmor 商业授权（RFT/BCC/Themida 等）或把核心改写成原生程序。
+保护范围：PyArmor 字节码与原生运行时提高静态阅读和修改成本，启动器与安装脚本会拒绝缺失或被改动的核心文件。离线程序运行时会将字节码加载到内存，保护强度限于静态防护与篡改检测。当前核心包由 PyArmor 9.3.2 trial 版生成，适用于非商业分发；商业用途需要商业授权或原生实现。
 
 ### 本地保险库
 
-- 敏感数据（链接、Cookie、链接/ticket 缓存、密钥结果、解题记录）统一存放在 `.vault/secrets.dat`
-- 加密方式：AES-256-GCM（AEAD），每文件独立随机 12 字节 nonce，AAD 为 `delta-key:vault:v1`
-- 主密钥：32 字节随机数，经 HKDF-SHA256 派生实际密钥；默认保存在 `.vault/master.key`（权限 600），也可用环境变量 `DELTA_KEY_MASTER_KEY`（Base64 编码的 32 字节）提供
-- `config.json` 只保存偏好，不保存链接与 Cookie
-- 写入使用临时文件 + 原子替换，权限收紧为 600
-- 旧版明文 `config.json` / `.cache/links.json` 首次运行自动迁移进保险库并删除明文缓存
+- 存储位置：`.vault/secrets.dat`
+- 内容：LootLabs 链接、Cookie、链接缓存、ticket 缓存、密钥结果与历史记录
+- 加密算法：AES-256-GCM（AEAD），每个文件使用独立的 12 字节随机 nonce，AAD 为 `delta-key:vault:v1`
+- 密钥派生：32 字节随机主密钥经 HKDF-SHA256 派生加密密钥
+- 主密钥：默认保存在 `.vault/master.key`（权限 600），也可通过环境变量 `DELTA_KEY_MASTER_KEY` 提供 Base64 编码的 32 字节密钥
+- 写入方式：临时文件 + `os.replace` 原子替换，权限 600
+- `config.json` 只保存偏好设置，不保存链接与 Cookie
+- 旧版明文配置与 `.cache/links.json` 首次运行时迁移进保险库并删除明文缓存
 
-主密钥丢失后保险库无法恢复，只能删除 `.vault/` 重新录入。不要把 `.vault/`、`config.json`、`debug/` 提交到仓库或上传到公开位置。详见 [SECURITY.md](SECURITY.md)。
+主密钥丢失或替换后，已有保险库无法解密，只能删除 `.vault/` 重新录入。`.vault/`、`config.json`、`debug/`、`.deps/` 属于本地运行数据，已写入 `.gitignore`。迁移或备份时携带 `.vault/` 目录并妥善保管主密钥。
 
-## 命令行参数
-
-```text
-python delta_key.py [url] [选项]
-
-  url                   LootLabs 链接；省略时使用已保存链接
-  -c, --cookie COOKIE   LootLabs Cookie；也可用环境变量 LOOTLABS_COOKIE
-  --setup               检查并自动安装依赖与 Camoufox 浏览器
-  --doctor              检查 Python、依赖、浏览器、配置与保险库
-  --no-cache            忽略结果与 ticket 缓存，完整重跑 LootLabs
-  --no-input            跳过交互询问，直接使用参数和已保存配置
-  --json                以 JSON 输出结果，进度日志仍走 stderr
-  --timeout SECONDS     等待 WebSocket 的秒数，默认读取配置（90）
-  --debug               失败时保存截图/HTML 到 debug/
-  --tui                 强制启动终端面板
-  --cli                 强制使用命令行模式
-  -h, --help            显示帮助
-  -V, --version         显示版本
-```
-
-`--json` 输出字段：`ok`、`key`、`minutesLeft`、`source`、`elapsed`、`saved_at`、`expires_at`，部分场景附带 `targetHost`。不输出完整链接与 Platoboost ticket。
+详见 [SECURITY.md](SECURITY.md)。
 
 ## 文件结构
 
 ```text
 delta-key/
-├── delta_key.py         公开启动器：环境检查、依赖安装、核心运行时加载、帮助与版本
+├── delta_key.py         启动器：环境检查、依赖安装、运行时加载、帮助与版本
 ├── core/                各平台 × Python 版本的原生保护核心包
-│   ├── linux_x64/py310.zip … py314.zip
+│   ├── linux_x64/
+│   │   ├── py310.zip … py314.zip
 │   ├── linux_arm64/
 │   ├── windows_x64/
 │   ├── macos_x64/
 │   ├── macos_arm64/
 │   └── android_arm64/
 ├── config.example.json  偏好配置模板
-├── requirements.txt     Python 依赖清单（由启动器自动安装）
-├── install.sh           Linux / macOS / Termux 一键安装脚本
+├── requirements.txt     Python 依赖清单
+├── install.sh           Linux / macOS / Termux 安装脚本
 ├── install.ps1          Windows PowerShell 安装脚本
-├── start.bat            Windows 启动面板快捷方式
-├── SECURITY.md          加密模型、密钥与供应链说明
+├── start.bat            Windows 启动脚本
+├── SECURITY.md          核心保护、保险库与下载来源说明
 ├── README.md
 └── LICENSE
 ```
 
 运行后会在程序目录生成：
 
+- `.vault/master.key`、`.vault/secrets.dat`：主密钥与加密保险库
 - `config.json`：偏好配置
-- `.vault/master.key`、`.vault/secrets.dat`：主密钥与密文库
-- `.deps/pyXY/`：按 Python 版本隔离的第三方依赖
-- `debug/`：仅在 `--debug` 或失败时写入的截图与 HTML
-- `core/` 由安装脚本或手动解压放置，只保留当前平台与 Python 版本的运行时
+- `.deps/pyXY/`：按 Python 次版本隔离的第三方依赖
+- `debug/`：`--debug` 或失败时写入的截图与 HTML
+- `core/`：安装脚本或手动解压得到的运行时目录，只保留当前平台与当前 Python 版本即可
 
 ## 常见问题
 
-**提示缺少核心运行时或版本不匹配**：重新运行 `install.sh` / `install.ps1` 下载当前平台与 Python 版本对应的核心包；不要把不同 Python 次版本或平台的运行时目录混用。
+**提示缺少核心运行时或版本不匹配**
 
-**官方 fetch 下载浏览器失败**：启动器会自动改为直连 GitHub Release 下载；若两者都失败，检查网络能否访问 `github.com` 与 `release-assets.githubusercontent.com`，然后重跑 `python delta_key.py --setup`。
+重新运行 `install.sh` 或 `install.ps1`，让脚本按当前平台与 Python 版本下载核心包。同一目录下不要混放不同 Python 次版本或不同平台的核心运行时。
 
-**依赖装到一半失败**：删除程序目录下的 `.deps/pyXY/` 后重跑 `--setup`；国内网络可设置 `PIP_INDEX_URL` 指向可用镜像。
+**官方 fetch 下载浏览器失败**
 
-**Python 版本不在支持范围**：运行环境固定为 64 位 Python 3.10–3.14；启动器会尝试自动切换到本机已安装的受支持版本。只有 3.8/3.9 或 3.15+ 时，重新运行 `install.sh` / `install.ps1` 安装 3.10–3.14，或手动安装后重试。
+启动器会自动改为直连 GitHub Release 下载 Camoufox。若两者都失败，检查网络能否访问 `github.com` 与 `release-assets.githubusercontent.com`，然后重跑：
 
-**保险库打不开**：主密钥被删除、替换，或 `DELTA_KEY_MASTER_KEY` 与创建保险库时不一致。保险库无法恢复，只能删除 `.vault/` 重新录入。
+```bash
+python3 delta_key.py --setup
+```
 
-**面板退出后终端按键异常**：脚本会恢复终端 raw 模式；若进程被强制终止，执行 `reset` 恢复。
+**依赖安装中途失败**
 
-**PyArmor 是什么**：核心模块使用了 PyArmor 9.3.2 的脚本混淆与原生运行时。它把字节码绑定到原生扩展，避免仓库出现明文源码；trial 版仅用于非商业项目，见 [SECURITY.md](SECURITY.md)。
+删除程序目录下的 `.deps/pyXY/` 后重新运行 `--setup`。国内网络可通过 `PIP_INDEX_URL` 指定可用镜像。
 
-## 已知边界
+**Python 版本不在支持范围**
 
-- 只支持 LootLabs → Platoboost 流程中“完成 Cloudflare 验证后直接返回密钥”的任务；Google / Discord 解锁、hCaptcha、Linkvertise、Work.ink 会直接报错
-- 全新链接必须经过 Turnstile 验证，无法做到 1 秒出钥；只有结果缓存能稳定秒出
-- 本轮验证环境为 Linux x86_64；Python 3.10–3.14 的核心加载与 `--doctor` 已覆盖，3.12 完整安装与 3.13 依赖自动安装已实测
-- macOS、Windows、Termux 已生成对应运行时，安装与运行路径按同一接口实现，但未在对应实机测试
-- 仅支持 64 位平台：Windows ARM64、32 位 x86、Linux armv7 与 riscv64 不在支持范围
-- 目标 ticket 过期后需要重新走完整解析
+运行环境要求 64 位 Python 3.10–3.14。启动器会尝试切换到本机已安装的受支持版本；若本机只有 3.8、3.9 或 3.15 及以上版本，重新运行安装脚本安装 3.10–3.14，或手动安装后重试。
 
-## 免责声明
+**保险库打不开**
 
-本项目仅用于个人学习与自动化研究，请遵守 LootLabs、Platoboost 及目标服务的使用条款。因使用本工具产生的账号限制或其他后果由使用者自行承担。
+主密钥被删除、替换，或 `DELTA_KEY_MASTER_KEY` 与创建保险库时使用的密钥不一致。保险库无法恢复，只能删除 `.vault/` 重新录入链接与 Cookie。
+
+**面板退出后终端按键异常**
+
+正常退出会恢复终端模式。若进程被强制终止，可在终端执行 `reset` 恢复。
+
+**链接解析失败或提示会话无效**
+
+先确认链接完整且未过期，再检查 Cookie 是否过期。按 [Cookie：作用与获取方法](#cookie作用与获取方法) 重新获取 Cookie，并通过 `03 更新 Cookie` 或 `-c` 参数传入。仍失败时运行 `python3 delta_key.py --debug`，查看 `debug/` 中的截图与 HTML。
+
+**如何更换 Python 版本**
+
+安装脚本按当前找到的 Python 次版本下载对应核心包。更改系统默认 Python 后重新运行安装脚本，会下载新版本核心包；旧版本目录可以删除。
+
+## 使用边界
+
+- 支持 LootLabs → Platoboost 流程中“完成 Cloudflare 验证后直接返回密钥”的任务。Google / Discord 登录解锁、hCaptcha、Linkvertise、Work.ink 等类型会返回错误。
+- 全新链接必须完成 Cloudflare Turnstile 验证，实际耗时受网络与验证页面影响；结果缓存命中时才能立即返回。
+- 目标 ticket 过期后需要重新走完整解析。
+- 验证环境为 Linux x86_64：安装脚本完整流程、Python 3.10–3.14 核心加载与 `--doctor` 已通过；macOS、Windows、Termux、Linux arm64 的运行时已构建，安装与运行路径按同一接口实现，尚未实机验证。
+- 服务端接口或页面结构变化可能影响解析流程，需要通过 Release 更新。
+- 本项目用于个人学习与自动化测试；使用前请确认符合 LootLabs、Platoboost 及相关服务的使用条款。
 
 ## License
 
