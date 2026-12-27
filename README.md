@@ -8,7 +8,7 @@
 
 LootLabs → Platoboost（Delta）密钥工具。输入 LootLabs 分享链接与可选的 LootLabs Cookie，程序自动完成 Cloudflare Turnstile 验证、WebSocket 地址解析与 Platoboost 状态查询，在终端面板或命令行输出 `FREE_` 开头的 32 位十六进制密钥。
 
-- 终端面板：彩色菜单、分页密钥中心、缓存命中、进度条与剪贴板复制
+- 终端面板：彩色菜单、分页密钥中心、缓存命中、分段耗时、进度条与剪贴板复制
 - 命令行调用：支持 JSON 输出与无交互模式，适合脚本集成
 - 本地保险库：链接、Cookie、缓存与记录经 AES-256-GCM 加密保存
 - 核心保护：核心模块以 PyArmor 保护字节码与原生运行时发布
@@ -91,9 +91,9 @@ pkg install -y python curl ca-certificates
 cd ~
 rm -f dk-install.sh dk-install.sh.part
 for u in \
-  https://fastly.jsdelivr.net/gh/Caesar1486/delta-key@v4.2.0/install.sh \
-  https://testingcf.jsdelivr.net/gh/Caesar1486/delta-key@v4.2.0/install.sh \
-  https://gcore.jsdelivr.net/gh/Caesar1486/delta-key@v4.2.0/install.sh; do
+  https://fastly.jsdelivr.net/gh/Caesar1486/delta-key@v4.3.0/install.sh \
+  https://testingcf.jsdelivr.net/gh/Caesar1486/delta-key@v4.3.0/install.sh \
+  https://gcore.jsdelivr.net/gh/Caesar1486/delta-key@v4.3.0/install.sh; do
   echo "尝试 $u"
   if curl -fsSL --connect-timeout 8 -m 45 -o dk-install.sh.part "$u"; then
     mv dk-install.sh.part dk-install.sh
@@ -249,7 +249,7 @@ python delta_key.py
   ├─ 查找受支持的 64 位 Python 3.10–3.14
   ├─ 读取 core/<平台>/py<版本>/manifest.json
   ├─ 校验平台、Python 次版本、模块文件与原生运行时
-  ├─ 通过 pyarmor_runtime 加载 15 个受保护模块块
+  ├─ 通过 pyarmor_runtime 加载 18 个受保护模块块
   └─ 运行核心 main()：进入终端面板或命令行模式
 ```
 
@@ -266,12 +266,14 @@ python delta_key.py
   └─ 完整流程
        ├─ 请求 LootLabs 分享页，取得会话参数
        ├─ 浏览器打开验证页面，完成 Cloudflare Turnstile（桌面 Camoufox / Termux Chromium）
-       ├─ 提交验证并解析 WebSocket 消息，取得 Platoboost 目标地址
-       ├─ 浏览器打开 Platoboost 页面并按状态推进
-       └─ 提取 FREE_ 开头的密钥，写入结果缓存与历史记录
+       ├─ 提交验证，后台发送完成通知并解析 WebSocket 消息，取得 Platoboost 目标地址
+       ├─ 查询 Platoboost 状态；未出钥则打开页面按状态推进（可重试错误自动重试一次）
+       └─ 提取 FREE_ 开头的密钥，写入结果缓存、历史记录与分段耗时
 ```
 
 结果缓存命中时不会启动浏览器，核心耗时接近 0 秒；ticket 仍在有效期内时只查询一次 Platoboost 状态接口，约 1 秒；全新链接需要完成完整验证流程。密钥过期时间由服务端返回，剩余时间按当前时间实时递减。
+
+同一链接的缓存键会忽略域名大小写、末尾斜杠、fragment 与常见追踪参数（`utm_*`、`fbclid`、`gclid` 等），LootLabs 自身的查询参数保持不变；v4.2.0 及更早版本写入的原始缓存键仍可读取，命中后自动迁移。每次解析会按阶段累计实际耗时（缓存、分享页、任务、验证、校验、回传、状态、页面流程），在结果页、历史详情、密钥中心总览与命令行日志中展示，`--json` 的 `timings` 字段同步输出。
 
 `--no-cache` 会跳过结果缓存与 ticket 缓存，强制走完整流程。
 
@@ -359,7 +361,7 @@ url                    LootLabs 链接；省略时使用已保存链接
 -V, --version          显示版本
 ```
 
-`--json` 输出字段：`ok`、`key`、`minutesLeft`、`source`、`elapsed`、`saved_at`、`expires_at`，部分场景附带 `targetHost`。输出不包含完整链接与 Platoboost ticket。
+`--json` 输出字段：`ok`、`key`、`minutesLeft`、`source`、`elapsed`、`saved_at`、`expires_at`、`timings`（各阶段实际耗时，单位秒），部分场景附带 `targetHost`。输出不包含完整链接与 Platoboost ticket。
 
 退出码：`0` 成功，`1` 运行失败，`2` 参数或配置错误。
 
@@ -385,6 +387,7 @@ url                    LootLabs 链接；省略时使用已保存链接
 - 盒框、选中条与进度条采用 24 位色渐变；选中项为青蓝→紫→粉渐变底，深色终端下对比度稳定。
 - 面板在 raw 模式下统一输出 CRLF，输入页、进度页与结果页不会再逐行右移。
 - 结果页的 37 位密钥（`FREE_` + 32 位十六进制）在宽屏单行显示，窄屏按可用宽度均分为多行，不截断也不留单字孤行。
+- 结果页、历史详情与密钥中心总览显示 `分段` 耗时；结果页同时显示总耗时与来源。
 - 文案只说明当前操作与状态；窄屏自动隐藏菜单副说明，保留主标签与数字键。
 
 按键约定：
@@ -401,7 +404,9 @@ url                    LootLabs 链接；省略时使用已保存链接
 | --- | --- | --- |
 | 同一链接、密钥有效期内再次查询 | 核心 0.0s，界面约 0.36s | 结果缓存直接返回，剩余时间按真实时间递减 |
 | ticket 仍在有效期内 | 约 1s | 只查询一次 Platoboost 状态接口 |
-| 全新链接 | 约 25–38s | 启动浏览器、加载 Turnstile 并等待验证通过 |
+| 全新链接 | 约 25–38s | 启动浏览器、加载 Turnstile 并等待验证通过；实际耗时以结果页 `分段` 为准 |
+
+各阶段耗时以本机实测为准。v4.3.0 将 `/td` 完成通知改为后台发送、缩短 Turnstile token 与页面状态轮询间隔、复用 Platoboost 状态接口连接，并将页面打开后的固定等待交给页面状态轮询；Turnstile 组件渲染等待与 Platoboost 页面按钮等待仍保留保守值，避免提高失败率。
 
 ## 核心保护与本地保险库
 
@@ -409,7 +414,7 @@ url                    LootLabs 链接；省略时使用已保存链接
 
 核心模块 `delta_vault`、`delta_key`、`delta_ui` 在构建时去除注释与 docstring，`DeltaPanel` 拆成 5 个 mixin，再拆成 15 个模块块，由 PyArmor 9.3.2 混淆并绑定到平台原生运行时（`pyarmor_runtime.so` / `.pyd`）。
 
-仓库中保存启动器 `delta_key.py`、安装脚本与 `core/<平台键>/py<版本>.zip`。每个压缩包包含 `manifest.json`、15 个受保护模块块与 `pyarmor_runtime_000000/`。启动器读取清单并校验版本、平台、Python 次版本、模块文件与运行时存在性，加载顺序为 `delta_vault` → `delta_key` → `delta_ui`，同一模块的多个块合并到独立命名空间后交给核心 `main`。
+仓库中保存启动器 `delta_key.py`、安装脚本与 `core/<平台键>/py<版本>.zip`。每个压缩包包含 `manifest.json`、18 个受保护模块块与 `pyarmor_runtime_000000/`。启动器读取清单并校验版本、平台、Python 次版本、模块文件与运行时存在性，加载顺序为 `delta_vault` → `delta_key` → `delta_ui`，同一模块的多个块合并到独立命名空间后交给核心 `main`。
 
 保护范围：PyArmor 字节码与原生运行时提高静态阅读和修改成本，启动器与安装脚本会拒绝缺失或被改动的核心文件。离线程序运行时会将字节码加载到内存，保护强度限于静态防护与篡改检测。当前核心包由 PyArmor 9.3.2 trial 版生成，适用于非商业分发；商业用途需要商业授权或原生实现。
 
