@@ -11,11 +11,12 @@ import sys
 import tempfile
 import threading
 import time
+import unicodedata
 import urllib.request
 import zipfile
 from pathlib import Path
 
-VERSION = "4.1.1"
+VERSION = "4.1.2"
 BASE_DIR = Path(__file__).resolve().parent
 DEPS_DIR = BASE_DIR / ".deps" / ("py%d%d" % (sys.version_info[0], sys.version_info[1]))
 MIN_ENGINE = (3, 10)
@@ -119,10 +120,32 @@ def _cols():
         return 80
 
 
+def _char_width(ch):
+    if unicodedata.combining(ch):
+        return 0
+    return 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
+
+
+def _display_width(text):
+    return sum(_char_width(ch) for ch in str(text))
+
+
 def _cut(text, width):
-    if len(text) <= width:
+    text = str(text).replace("\r", " ").replace("\n", " ").replace("\t", " ")
+    if width <= 0:
+        return ""
+    if _display_width(text) <= width:
         return text
-    return text[: max(1, width - 1)] + "…"
+    out = []
+    total = 0
+    limit = max(1, width - 1)
+    for ch in text:
+        cw = _char_width(ch)
+        if total + cw > limit:
+            break
+        out.append(ch)
+        total += cw
+    return "".join(out) + "…"
 
 
 def _size(num):
@@ -197,10 +220,6 @@ def _spinner_run(cmd, label, env=None, quiet=False):
             dots = "." * (frame % 4)
             spin = _SPIN[frame % 4]
             line = "  %s %s %s (%ds)" % (dots, spin, label, int(time.time() - start))
-            if last:
-                room = _cols() - len(line) - 6
-                if room >= 10:
-                    line += " · " + _cut(last, room)
             sys.stderr.write("\r\033[K" + _cut(line, _cols() - 1))
             sys.stderr.flush()
         frame += 1
