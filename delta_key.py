@@ -12,11 +12,12 @@ import tempfile
 import threading
 import time
 import unicodedata
+import urllib.parse
 import urllib.request
 import zipfile
 from pathlib import Path
 
-VERSION = "4.1.5"
+VERSION = "4.1.6"
 BASE_DIR = Path(__file__).resolve().parent
 DEPS_DIR = BASE_DIR / ".deps" / ("py%d%d" % (sys.version_info[0], sys.version_info[1]))
 MIN_ENGINE = (3, 10)
@@ -36,12 +37,24 @@ ANDROID_REQUIREMENTS = [
 PLAYWRIGHT_VERSION = "1.66.1"
 ANDROID_STEALTH_FLAG = "Object.defineProperty(process, \"platform\""
 PIP_INDEXES = [
-    os.environ.get("PIP_INDEX_URL") or "",
-    "",
-    "https://pypi.tuna.tsinghua.edu.cn/simple",
     "https://mirrors.aliyun.com/pypi/simple/",
+    "https://mirrors.cloud.tencent.com/pypi/simple/",
+    "https://pypi.tuna.tsinghua.edu.cn/simple",
+    "https://pypi.mirrors.ustc.edu.cn/simple",
+    "",
 ]
 _SPIN = "|/-\\"
+
+
+def _pip_indexes():
+    out = []
+    env = os.environ.get("PIP_INDEX_URL") or ""
+    if env:
+        out.append(env)
+    for item in PIP_INDEXES:
+        if item not in out:
+            out.append(item)
+    return out
 
 
 def _enable_windows_ansi():
@@ -322,7 +335,7 @@ def _progress_done(label, step, total, elapsed, variant="", short=""):
     return head_c + text + (_dim(tail) if text else "")
 
 
-def _spinner_run(cmd, label, env=None, quiet=False, step=None, total=None, variant="", short="", progress=False):
+def _spinner_run(cmd, label, env=None, quiet=False, step=None, total=None, variant="", short="", progress=False, stall_timeout=0, min_kbps=0):
     use_tty = _tty(sys.stderr) and not quiet
     plain_label = label + ((" · " + variant) if variant else "")
     if not quiet and not use_tty:
@@ -342,7 +355,7 @@ def _spinner_run(cmd, label, env=None, quiet=False, step=None, total=None, varia
     except Exception as exc:
         return 127, str(exc)
     lines = []
-    prog = {"value": (0, 0)}
+    prog = {"value": (0, 0), "last": time.time()}
 
     def _reader():
         try:
@@ -356,7 +369,10 @@ def _spinner_run(cmd, label, env=None, quiet=False, step=None, total=None, varia
                         got = int(left.strip())
                         size = int(right.strip())
                         if size > 0:
-                            prog["value"] = (max(0, min(got, size)), size)
+                            value = (max(0, min(got, size)), size)
+                            if value != prog["value"]:
+                                prog["value"] = value
+                                prog["last"] = time.time()
                     except Exception:
                         pass
                     continue
@@ -375,15 +391,30 @@ def _spinner_run(cmd, label, env=None, quiet=False, step=None, total=None, varia
     reader.start()
     frame = 0
     start = time.time()
+    prog["last"] = start
+    aborted = False
     if use_tty:
         sys.stderr.write("\033[?25l")
         sys.stderr.flush()
     try:
         while proc.poll() is None:
+            now = time.time()
+            if progress and stall_timeout and not aborted:
+                pd, pt = prog["value"]
+                spent = now - start
+                idle = now - prog["last"]
+                slow = bool(min_kbps and pd > 0 and spent >= 12.0 and (pd / 1024.0 / spent) < min_kbps)
+                if idle >= stall_timeout or slow:
+                    aborted = True
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
+                    break
             if use_tty:
                 pd, pt = prog["value"] if progress else (0, 0)
                 sys.stderr.write("\r\033[2K" + _spinner_line(
-                    label, step, total, time.time() - start, frame, variant, short, pd, pt
+                    label, step, total, now - start, frame, variant, short, pd, pt
                 ))
                 sys.stderr.flush()
             frame += 1
@@ -394,13 +425,14 @@ def _spinner_run(cmd, label, env=None, quiet=False, step=None, total=None, varia
             sys.stderr.write("\r\033[2K\033[?25h")
             sys.stderr.flush()
     elapsed = time.time() - start
+    returncode = 124 if aborted else proc.returncode
     if not quiet:
-        if use_tty and proc.returncode == 0:
+        if use_tty and returncode == 0:
             sys.stderr.write(_progress_done(label, step, total, elapsed, variant, short) + "\n")
             sys.stderr.flush()
-        elif not use_tty and proc.returncode == 0:
+        elif not use_tty and returncode == 0:
             _emit("  ✓ " + plain_label + "  " + _fmt_seconds(elapsed))
-    return proc.returncode, "\n".join(lines[-20:])
+    return returncode, "\n".join(lines[-20:])
 
 def _find_supported_python():
     test = "import sys; raise SystemExit(0 if (3, 10) <= sys.version_info[:2] <= (3, 14) else 1)"
@@ -675,6 +707,67 @@ def _android_pkg_system(total=3):
             raise SystemExit(2)
 
 
+def _probe_mirror_speed(index, package, needles):
+    base = index.rstrip("/")
+    page = base + "/" + package + "/"
+    req = urllib.request.Request(page, headers={"User-Agent": "pip/24.0"})
+    with urllib.request.urlopen(req, timeout=4) as resp:
+        body = resp.read(1000000).decode("utf-8", "ignore")
+    href = ""
+    for part in body.split('href="')[1:]:
+        cand = part.split('"', 1)[0]
+        low = cand.lower()
+        if all(n.lower() in low for n in needles):
+            href = cand.split("#", 1)[0]
+            break
+    if not href:
+        return 0.0
+    wheel = urllib.parse.urljoin(page, href)
+    started = time.time()
+    req = urllib.request.Request(
+        wheel, headers={"Range": "bytes=0-262143", "User-Agent": "pip/24.0"}
+    )
+    with urllib.request.urlopen(req, timeout=5) as resp:
+        if resp.status not in (200, 206):
+            return 0.0
+        chunk = resp.read(262144)
+    if len(chunk) < 65536:
+        return 0.0
+    return len(chunk) / max(time.time() - started, 0.001)
+
+
+def _rank_pip_indexes(indexes, package, needles):
+    if len(indexes) < 2:
+        return indexes
+    speeds = {}
+    threads = []
+    for idx in indexes:
+        if not idx:
+            continue
+
+        def run(i=idx):
+            try:
+                speeds[i] = _probe_mirror_speed(i, package, needles)
+            except Exception:
+                speeds[i] = 0.0
+
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        threads.append(thread)
+    deadline = time.time() + 5.5
+    for thread in threads:
+        left = deadline - time.time()
+        if left <= 0:
+            break
+        thread.join(left)
+    ranked = [(-(speeds.get(idx, 0.0)), pos, idx) for pos, idx in enumerate(indexes)]
+    ranked.sort()
+    ordered = [idx for _, _, idx in ranked]
+    if "" in ordered and len(ordered) > 1:
+        ordered = [x for x in ordered if x != ""] + [""]
+    return ordered
+
+
 def _android_install_deps():
     total = ANDROID_SETUP_STEPS
     _step("准备 Termux 原生浏览器环境")
@@ -687,13 +780,11 @@ def _android_install_deps():
     if not _ensure_pip():
         _fail("pip 不可用，无法自动安装依赖")
         raise SystemExit(2)
-    indexes = []
-    for item in PIP_INDEXES:
-        if item not in indexes:
-            indexes.append(item)
+    indexes = _pip_indexes()
     pyver = "%d.%d" % sys.version_info[:2]
-    ok = False
     last_err = ""
+    deps_ok = False
+    deps_attempt = 0
     for attempt, index in enumerate(indexes, 1):
         last_err = ""
         variant = "源 %d/%d" % (attempt, len(indexes))
@@ -711,28 +802,50 @@ def _android_install_deps():
             common + ANDROID_REQUIREMENTS, "安装 Python 依赖",
             step=4, total=total, variant=variant, short="Python 依赖", progress=True,
         )
-        if code != 0:
-            last_err = out[-600:] if out else "pip 返回 %d" % code
-            _warn("Python 依赖安装失败，切换下一镜像")
-            continue
+        if code == 0:
+            deps_ok = True
+            deps_attempt = attempt
+            break
+        last_err = out[-600:] if out else "pip 返回 %d" % code
+        _warn("Python 依赖安装失败，切换下一镜像")
+    if not deps_ok:
+        _fail("Termux 运行环境安装失败")
+        if last_err:
+            for line in str(last_err).splitlines()[-6:]:
+                _emit("    " + _dim(_cut(line, _cols() - 6)))
+        _emit("    " + _dim("可先执行 termux-change-repo 切换软件源，再运行 python delta_key.py --setup"))
+        raise SystemExit(2)
+
+    remaining = indexes[deps_attempt - 1:]
+    _emit("  " + _dim("选择下载源…"))
+    pw_indexes = _rank_pip_indexes(
+        remaining, "playwright", ("playwright-" + PLAYWRIGHT_VERSION, "aarch64")
+    )
+    pw_ok = False
+    for attempt, index in enumerate(pw_indexes, 1):
+        last_err = ""
+        variant = "源 %d/%d" % (attempt, len(pw_indexes))
         cmd_pw = [
             sys.executable, "-m", "pip", "install",
             "--disable-pip-version-check", "--no-warn-script-location",
             "--progress-bar", "raw", "--timeout", "60", "--retries", "2",
-            "--target", str(DEPS_DIR), "--no-deps", "--only-binary=:all:",
+            "--target", str(DEPS_DIR), "--upgrade", "--no-deps", "--only-binary=:all:",
             "--platform", "manylinux_2_17_aarch64",
             "--python-version", pyver, "--implementation", "py", "--abi", "none",
             "playwright==" + PLAYWRIGHT_VERSION,
         ]
         if index:
             cmd_pw.extend(["-i", index])
+        last_source = attempt == len(pw_indexes)
         code, out = _spinner_run(
             cmd_pw, "安装 Playwright（arm64）",
             step=5, total=total, variant=variant, short="Playwright", progress=True,
+            stall_timeout=0 if last_source else 20,
+            min_kbps=0 if last_source else 80,
         )
         if code != 0:
             last_err = out[-600:] if out else "pip 返回 %d" % code
-            _warn("Playwright 安装失败，切换下一镜像")
+            _warn("下载过慢，切换下一镜像" if code == 124 else "Playwright 安装失败，切换下一镜像")
             continue
         unused_node = DEPS_DIR / "playwright" / "driver" / "node"
         try:
@@ -752,13 +865,16 @@ def _android_install_deps():
             "from cryptography.hazmat.primitives.ciphers.aead import AESGCM\n"
             "from playwright.sync_api import sync_playwright\n"
         )
-        vcode, _ = _spinner_run([sys.executable, "-c", probe], "校验运行环境", env=env, step=6, total=total)
+        vcode, _ = _spinner_run(
+            [sys.executable, "-c", probe], "校验运行环境",
+            env=env, step=6, total=total, short="校验环境",
+        )
         if vcode == 0:
-            ok = True
+            pw_ok = True
             break
         last_err = "依赖安装后导入验证失败"
         _warn("导入校验失败，切换下一镜像")
-    if not ok:
+    if not pw_ok:
         _fail("Termux 运行环境安装失败")
         if last_err:
             for line in str(last_err).splitlines()[-6:]:
@@ -778,10 +894,7 @@ def _install_deps():
         _fail("pip 不可用，无法自动安装依赖")
         _emit("    " + _dim("Debian/Ubuntu 可先执行：sudo apt install python3-pip python3-venv"))
         raise SystemExit(2)
-    indexes = []
-    for item in PIP_INDEXES:
-        if item not in indexes:
-            indexes.append(item)
+    indexes = _pip_indexes()
     ok = False
     last_err = ""
     for attempt, index in enumerate(indexes, 1):
