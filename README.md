@@ -91,9 +91,9 @@ pkg install -y python curl ca-certificates
 cd ~
 rm -f dk-install.sh dk-install.sh.part
 for u in \
-  https://fastly.jsdelivr.net/gh/Caesar1486/delta-key@v4.1.4/install.sh \
-  https://testingcf.jsdelivr.net/gh/Caesar1486/delta-key@v4.1.4/install.sh \
-  https://gcore.jsdelivr.net/gh/Caesar1486/delta-key@v4.1.4/install.sh; do
+  https://fastly.jsdelivr.net/gh/Caesar1486/delta-key@v4.1.5/install.sh \
+  https://testingcf.jsdelivr.net/gh/Caesar1486/delta-key@v4.1.5/install.sh \
+  https://gcore.jsdelivr.net/gh/Caesar1486/delta-key@v4.1.5/install.sh; do
   echo "尝试 $u"
   if curl -fsSL --connect-timeout 8 -m 45 -o dk-install.sh.part "$u"; then
     mv dk-install.sh.part dk-install.sh
@@ -114,7 +114,7 @@ python3 delta_key.py
 
 升级版本时重新运行上面的安装脚本，它会覆盖 `delta_key.py` 与对应核心包并保留 `.deps/`、`.vault/` 和 `config.json`；只在旧目录执行 `python3 delta_key.py --setup` 不会更新启动器。
 
-安装过程为单行进度条：`[######----] 3/6` 表示当前阶段，右侧显示旋转标记与已用时间；窄屏会自动缩短标签，不会换行。环境异常时可运行 `python3 delta_key.py --doctor` 查看 Chromium、Node.js 与 Playwright 路径，或重新运行安装脚本补齐依赖。
+安装过程为单行进度条：`[######----] 3/6` 表示当前阶段，右侧显示旋转标记与已用时间；pip 下载 Python 依赖或 Playwright 时显示实时百分比，例如 `[###---] 5/6 Playwright 49% | 3s`，宽屏额外显示已下载/总量。窄屏会自动缩短标签，不会换行。环境异常时可运行 `python3 delta_key.py --doctor` 查看 Chromium、Node.js 与 Playwright 路径，或重新运行安装脚本补齐依赖。
 
 注意事项：
 

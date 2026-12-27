@@ -16,7 +16,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-VERSION = "4.1.4"
+VERSION = "4.1.5"
 BASE_DIR = Path(__file__).resolve().parent
 DEPS_DIR = BASE_DIR / ".deps" / ("py%d%d" % (sys.version_info[0], sys.version_info[1]))
 MIN_ENGINE = (3, 10)
@@ -217,43 +217,87 @@ def _bar_width(cols):
 def _fit_label(label, variant, avail, short=""):
     if avail < 1:
         return ""
-    full = label + ((" · " + variant) if variant else "")
-    if _display_width(full) <= avail:
-        return full
+    if variant:
+        full_v = label + " · " + variant
+        if _display_width(full_v) <= avail:
+            return full_v
+    if _display_width(label) <= avail:
+        return label
     if short:
-        short_full = short + ((" · " + variant) if variant else "")
-        if _display_width(short_full) <= avail:
-            return short_full
+        if variant:
+            short_v = short + " · " + variant
+            if _display_width(short_v) <= avail:
+                return short_v
+        if _display_width(short) <= avail:
+            return short
         return _cut(short, avail)
     return _cut(label, avail)
 
 
-def _spinner_line(label, step, total, elapsed, frame, variant="", short=""):
+def _progress_text(label, variant, short, avail, done, total):
+    if not total or total <= 0:
+        return _fit_label(label, variant, avail, short)
+    pct = max(0, min(100, int(done * 100 / total)))
+    pct_s = "%d%%" % pct
+    pair = _pair(done, total)
+    bases = [label]
+    if short and short != label:
+        bases.append(short)
+    candidates = []
+    for base in bases:
+        if variant:
+            vt = base + " · " + variant
+            candidates.append(vt + " " + pct_s + "  " + pair)
+            candidates.append(vt + " " + pct_s)
+        candidates.append(base + " " + pct_s + "  " + pair)
+        candidates.append(base + " " + pct_s)
+    candidates.append(pct_s + "  " + pair)
+    candidates.append(pct_s)
+    for cand in candidates:
+        if _display_width(cand) <= avail:
+            return cand
+    return _cut(candidates[-1], avail)
+
+
+def _spinner_line(label, step, total, elapsed, frame, variant="", short="", bytes_done=0, bytes_total=0):
     cols = max(20, _cols() - 1)
     spin = _SPIN[frame % len(_SPIN)]
     timer = _fmt_seconds(elapsed)
-    text = ""
+    has_pct = bool(bytes_total and bytes_total > 0)
+    ratio = None
+    if has_pct:
+        ratio = max(0.0, min(1.0, float(bytes_done) / float(bytes_total)))
+    elif step and total:
+        ratio = float(step) / float(total)
+    bw = _bar_width(cols)
+    bar = _bar_text(ratio, bw) if (ratio is not None and bw) else ""
     if step and total:
-        bw = _bar_width(cols)
-        bar = _bar_text(float(step) / float(total), bw) if bw else ""
         head = "  " + (bar + " " if bar else "") + ("%d/%d " % (step, total))
         right = spin + " " + timer
-        avail = cols - _display_width(head) - _display_width(right) - 1
-        text = _fit_label(label, variant, avail, short) if avail >= 4 else ""
-        if _COLOR and bw:
-            head_c = "  " + _bar_colored(float(step) / float(total), bw) + " " + _c("%d/%d" % (step, total), _GOLD, True) + " "
+        if _COLOR and bar:
+            head_c = "  " + _bar_colored(ratio, bw) + " " + _c("%d/%d" % (step, total), _GOLD, True) + " "
         else:
             head_c = head
         right_c = _c(spin, _GOLD) + " " + _dim(timer)
-        return head_c + text + ((" " + right_c) if text else right_c)
-    head = "  " + spin + " "
-    right = timer
+    elif has_pct and bar:
+        head = "  " + bar + " " + spin + " "
+        right = timer
+        head_c = "  " + _bar_colored(ratio, bw) + " " + _c(spin, _GOLD) + " "
+        right_c = _dim(timer)
+    else:
+        head = "  " + spin + " "
+        right = timer
+        head_c = "  " + _c(spin, _GOLD) + " "
+        right_c = _dim(timer)
     avail = cols - _display_width(head) - _display_width(right) - 1
-    text = _fit_label(label, variant, avail, short) if avail >= 4 else ""
-    head_c = "  " + _c(spin, _GOLD) + " "
-    right_c = _dim(timer)
+    if avail >= 4:
+        if has_pct:
+            text = _progress_text(label, variant, short, avail, bytes_done, bytes_total)
+        else:
+            text = _fit_label(label, variant, avail, short)
+    else:
+        text = ""
     return head_c + text + ((" " + right_c) if text else right_c)
-
 
 def _progress_done(label, step, total, elapsed, variant="", short=""):
     cols = max(20, _cols() - 1)
@@ -278,7 +322,7 @@ def _progress_done(label, step, total, elapsed, variant="", short=""):
     return head_c + text + (_dim(tail) if text else "")
 
 
-def _spinner_run(cmd, label, env=None, quiet=False, step=None, total=None, variant="", short=""):
+def _spinner_run(cmd, label, env=None, quiet=False, step=None, total=None, variant="", short="", progress=False):
     use_tty = _tty(sys.stderr) and not quiet
     plain_label = label + ((" · " + variant) if variant else "")
     if not quiet and not use_tty:
@@ -298,15 +342,27 @@ def _spinner_run(cmd, label, env=None, quiet=False, step=None, total=None, varia
     except Exception as exc:
         return 127, str(exc)
     lines = []
+    prog = {"value": (0, 0)}
 
     def _reader():
         try:
             for raw in proc.stdout:
                 line = raw.rstrip()
-                if line:
-                    lines.append(line)
-                    if len(lines) > 120:
-                        del lines[:40]
+                if not line:
+                    continue
+                if progress and line.startswith("Progress ") and " of " in line:
+                    try:
+                        left, right = line[len("Progress "):].split(" of ", 1)
+                        got = int(left.strip())
+                        size = int(right.strip())
+                        if size > 0:
+                            prog["value"] = (max(0, min(got, size)), size)
+                    except Exception:
+                        pass
+                    continue
+                lines.append(line)
+                if len(lines) > 160:
+                    del lines[:60]
         except Exception:
             pass
         finally:
@@ -325,7 +381,10 @@ def _spinner_run(cmd, label, env=None, quiet=False, step=None, total=None, varia
     try:
         while proc.poll() is None:
             if use_tty:
-                sys.stderr.write("\r\033[2K" + _spinner_line(label, step, total, time.time() - start, frame, variant, short))
+                pd, pt = prog["value"] if progress else (0, 0)
+                sys.stderr.write("\r\033[2K" + _spinner_line(
+                    label, step, total, time.time() - start, frame, variant, short, pd, pt
+                ))
                 sys.stderr.flush()
             frame += 1
             time.sleep(0.12)
@@ -643,12 +702,15 @@ def _android_install_deps():
         common = [
             sys.executable, "-m", "pip", "install",
             "--disable-pip-version-check", "--no-warn-script-location",
-            "--progress-bar", "off", "-q", "--timeout", "30", "--retries", "2",
+            "--progress-bar", "raw", "--timeout", "30", "--retries", "2",
             "--target", str(DEPS_DIR),
         ]
         if index:
             common.extend(["-i", index])
-        code, out = _spinner_run(common + ANDROID_REQUIREMENTS, "安装 Python 依赖", step=4, total=total, variant=variant)
+        code, out = _spinner_run(
+            common + ANDROID_REQUIREMENTS, "安装 Python 依赖",
+            step=4, total=total, variant=variant, short="Python 依赖", progress=True,
+        )
         if code != 0:
             last_err = out[-600:] if out else "pip 返回 %d" % code
             _warn("Python 依赖安装失败，切换下一镜像")
@@ -656,7 +718,7 @@ def _android_install_deps():
         cmd_pw = [
             sys.executable, "-m", "pip", "install",
             "--disable-pip-version-check", "--no-warn-script-location",
-            "--progress-bar", "off", "-q", "--timeout", "60", "--retries", "2",
+            "--progress-bar", "raw", "--timeout", "60", "--retries", "2",
             "--target", str(DEPS_DIR), "--no-deps", "--only-binary=:all:",
             "--platform", "manylinux_2_17_aarch64",
             "--python-version", pyver, "--implementation", "py", "--abi", "none",
@@ -664,7 +726,10 @@ def _android_install_deps():
         ]
         if index:
             cmd_pw.extend(["-i", index])
-        code, out = _spinner_run(cmd_pw, "安装 Playwright（arm64）", step=5, total=total, variant=variant, short="安装 Playwright")
+        code, out = _spinner_run(
+            cmd_pw, "安装 Playwright（arm64）",
+            step=5, total=total, variant=variant, short="Playwright", progress=True,
+        )
         if code != 0:
             last_err = out[-600:] if out else "pip 返回 %d" % code
             _warn("Playwright 安装失败，切换下一镜像")
@@ -726,14 +791,14 @@ def _install_deps():
         cmd = [
             sys.executable, "-m", "pip", "install",
             "--disable-pip-version-check", "--no-warn-script-location",
-            "--progress-bar", "off", "-q", "--timeout", "30", "--retries", "2",
+            "--progress-bar", "raw", "--timeout", "30", "--retries", "2",
             "--target", str(DEPS_DIR),
         ]
         if index:
             cmd.extend(["-i", index])
         cmd.extend(REQUIREMENTS)
         name = "安装 Python 依赖"
-        code, out = _spinner_run(cmd, name, variant=variant)
+        code, out = _spinner_run(cmd, name, variant=variant, progress=True)
         if code == 0:
             env = os.environ.copy()
             old = env.get("PYTHONPATH") or ""
