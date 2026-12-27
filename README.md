@@ -4,7 +4,7 @@
 [![Downloads](https://img.shields.io/github/downloads/Caesar1486/delta-key/total?style=flat-square)](https://github.com/Caesar1486/delta-key/releases)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%E2%80%933.14-3776ab.svg?style=flat-square)](https://www.python.org/)
-[![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows%20%7C%20Termux-4c566a.svg?style=flat-square)](#支持平台)
+[![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows%20%7C%20Android%20Termux-4c566a.svg?style=flat-square)](#支持平台)
 
 LootLabs → Platoboost（Delta）密钥工具。输入 LootLabs 分享链接与可选的 LootLabs Cookie，程序自动完成 Cloudflare Turnstile 验证、WebSocket 地址解析与 Platoboost 状态查询，在终端面板或命令行输出 `FREE_` 开头的 32 位十六进制密钥。
 
@@ -12,7 +12,7 @@ LootLabs → Platoboost（Delta）密钥工具。输入 LootLabs 分享链接与
 - 命令行调用：支持 JSON 输出与无交互模式，适合脚本集成
 - 本地保险库：链接、Cookie、缓存与记录经 AES-256-GCM 加密保存
 - 核心保护：核心模块以 PyArmor 保护字节码与原生运行时发布
-- 多平台：Linux、macOS、Windows、Android Termux，共 6 种 64 位目标
+- 多平台：Linux、macOS、Windows 桌面系统；Android Termux 原生运行（Chromium + Playwright，无需 proot）
 
 ## 目录
 
@@ -33,14 +33,14 @@ LootLabs → Platoboost（Delta）密钥工具。输入 LootLabs 分享链接与
 
 | 项目 | 要求 |
 | --- | --- |
-| 操作系统与架构 | 64 位 Linux（x86_64 / arm64）、macOS（Intel / Apple Silicon）、Windows 10/11（x64）或 Android Termux（arm64） |
+| 操作系统与架构 | 64 位 Linux（x86_64 / arm64）、macOS（Intel / Apple Silicon）或 Windows 10/11（x64）；Android 通过原生 Termux（arm64）运行，见下文 |
 | Python | 64 位 Python 3.10–3.14；安装脚本会自动查找，缺失时按系统包管理器或 `winget`/`choco` 安装 |
 | 终端 | 支持 ANSI 与方向键的交互终端；Windows 建议使用 Windows Terminal 或 PowerShell |
-| 网络 | 首次安装需要访问 GitHub、jsDelivr、PyPI（或镜像源）与 Camoufox 发布资源；运行需要访问 `links.lootlabs.gg`、Cloudflare 与 Platoboost |
-| 磁盘 | 建议预留 2 GB 以上；Camoufox 浏览器缓存约 1.3 GB，程序与依赖占用几十 MB |
+| 网络 | 首次安装需要访问 GitHub、jsDelivr、PyPI（或镜像源）与浏览器资源；运行需要访问 `links.lootlabs.gg`、Cloudflare 与 Platoboost。Termux 方案还需要能够访问 Termux 软件源（`x11-repo`）与 PyPI |
+| 磁盘 | 桌面系统建议预留 2 GB 以上（Camoufox 浏览器缓存约 1.3 GB）；Termux 原生方案使用系统 Chromium 与 Playwright 驱动，建议预留 1 GB 以上 |
 | 权限 | 普通用户权限即可；Linux/macOS 在系统缺少 Python 且需要用包管理器安装时可能要求 `sudo` 密码 |
 | 输入 | 一个完整的 LootLabs 分享链接（`https://links.lootlabs.gg/s?...`）；LootLabs Cookie 可选，详见下一节 |
-| 第三方依赖 | `requests>=2.31.0`、`websocket-client>=1.6.0`、`cryptography>=42.0.0`、`camoufox==0.5.9`，由 `--setup` 自动安装到程序目录的 `.deps/pyXY/` |
+| 第三方依赖 | 桌面：`requests>=2.31.0`、`websocket-client>=1.6.0`、`cryptography>=42.0.0`、`camoufox==0.5.9`；Termux 原生：`requests`、`websocket-client`、`pyee`、`cryptography`、`greenlet`、Playwright 与系统 Chromium，由 `--setup` 自动准备 |
 
 Python 3.10–3.14 的每个次版本都有独立的核心运行时包，安装脚本会按当前解释器版本下载对应的一份。程序不写入系统 Python 环境，依赖与浏览器缓存均放在用户目录下。
 
@@ -48,16 +48,10 @@ Python 3.10–3.14 的每个次版本都有独立的核心运行时包，安装�
 
 ### 第 1 步：运行安装脚本
 
-**Linux / macOS / Android Termux**
+**Linux / macOS**
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Caesar1486/delta-key/main/install.sh | sh
-```
-
-Termux 若没有 `curl`，先执行：
-
-```bash
-pkg install curl
 ```
 
 **Windows 10/11 x64（PowerShell）**
@@ -71,12 +65,61 @@ irm https://raw.githubusercontent.com/Caesar1486/delta-key/main/install.ps1 | ie
 1. 识别系统与 CPU 架构，检查 64 位 Python 3.10–3.14，缺失时尝试自动安装
 2. 下载 `delta_key.py` 与当前平台、当前 Python 次版本对应的核心包（优先 jsDelivr，失败时回退 GitHub Release）
 3. 校验并解压核心包到 `core/<平台>/py<版本>/`
-4. 执行 `--setup`，把 Python 依赖装入 `.deps/pyXY/` 并准备 Camoufox 浏览器
+4. 执行 `--setup`，把 Python 依赖装入 `.deps/pyXY/`，并准备浏览器（桌面为 Camoufox，Termux 为 Chromium）
 5. 自检通过后直接打开终端面板
 
 默认安装目录为 `~/delta-key`（Windows 为 `%USERPROFILE%\delta-key`）。终端出现 `环境就绪` 与 `安装完成。` 即表示安装成功。
 
-首次安装需要下载约 1.3 GB 的 Camoufox 浏览器，耗时取决于网络。中途关闭终端后重新运行同一条安装命令即可继续，已下载的浏览器缓存会保留。
+桌面首次安装需要下载约 1.3 GB 的 Camoufox 浏览器，Termux 原生安装需要下载系统 Chromium 与约 60 MB 的 Playwright 驱动，耗时取决于网络。中途关闭终端后重新运行同一条安装命令即可继续，已下载的缓存会保留。
+
+### Android Termux（原生，无需 proot）
+
+支持在原生 Termux 中直接运行，不需要 proot、Ubuntu、Root 或外接电脑。浏览器层使用 Termux 的 Chromium（来自 `x11-repo`），通过 Playwright 以 CDP 驱动；桌面系统仍使用 Camoufox。安装脚本会下载 `android_arm64` 核心包，并在 `--setup` 中安装 Chromium、Node.js、`python-greenlet`、`python-cryptography` 与 Playwright 的 arm64 驱动。
+
+需要 Termux（F-Droid 或 GitHub 新版）、64 位 arm64 设备、Python 3.10–3.14、1 GB 以上可用存储，以及能够访问 Termux 软件源、PyPI 与 jsDelivr/GitHub 的网络。建议插电操作。
+
+1. 更新 Termux 软件源并确认 Python 与 curl：
+
+```bash
+pkg update -y
+pkg install -y python curl ca-certificates
+```
+
+2. 获取并运行安装脚本。移动网络经常重置 `raw.githubusercontent.com`，下面的循环依次尝试 jsDelivr 镜像：
+
+```bash
+cd ~
+rm -f dk-install.sh dk-install.sh.part
+for u in \
+  https://fastly.jsdelivr.net/gh/Caesar1486/delta-key@v4.1.1/install.sh \
+  https://testingcf.jsdelivr.net/gh/Caesar1486/delta-key@v4.1.1/install.sh \
+  https://gcore.jsdelivr.net/gh/Caesar1486/delta-key@v4.1.1/install.sh; do
+  echo "尝试 $u"
+  if curl -fsSL --connect-timeout 8 -m 45 -o dk-install.sh.part "$u"; then
+    mv dk-install.sh.part dk-install.sh
+    break
+  fi
+done
+sh dk-install.sh
+```
+
+安装脚本会依次完成：下载 `delta_key.py` 与 `core/android_arm64/py<版本>.zip`，安装依赖，调用 `--setup` 安装系统 Chromium 与 Playwright 驱动，最后打开终端面板。首次安装 `--setup` 会通过 `pkg` 安装 `x11-repo`、`chromium`、`nodejs`、`python-greenlet`、`python-cryptography`，并用 pip 安装 `requests`、`websocket-client`、`pyee` 与 Playwright。脚本不会下载 1.3 GB 的 Camoufox 浏览器。
+
+3. 以后从 Termux 启动：
+
+```bash
+cd ~/delta-key
+python3 delta_key.py
+```
+
+环境异常时可直接运行 `python3 delta_key.py --setup` 补齐依赖，或运行 `python3 delta_key.py --doctor` 查看 Chromium、Node.js 与 Playwright 路径。
+
+注意事项：
+
+- Termux 进程在息屏或切到后台后可能被 Android 回收；运行前可执行 `termux-wake-lock`，结束后执行 `termux-wake-unlock`。
+- 手机端使用 Chromium 代替 Camoufox，验证码页面的渲染与点击流程已按桌面视口（1280×800）适配；首次启动浏览器会慢于电脑。
+- Termux 软件源下载失败时，先执行 `termux-change-repo` 选择可用镜像，再重新运行安装脚本或 `--setup`。
+- 该方案使用 Termux 官方 Chromium、Node.js 与 Playwright 的 Android 平台补丁；当前验证环境为 Linux x86_64，原生 Termux 路径尚未在真机上完成完整出钥验证。遇到报错请用 `python3 delta_key.py --debug` 保留截图与终端输出。
 
 ### 第 2 步：首次配置
 
@@ -123,7 +166,7 @@ curl -fsSL https://raw.githubusercontent.com/Caesar1486/delta-key/main/install.s
 ```
 
 - **只安装不启动**：在命令末尾追加 `--no-run`；Windows 可设置 `$env:DELTA_KEY_NO_RUN = "1"` 后再运行安装脚本。
-- **卸载**：删除安装目录即可移除程序、核心包、依赖与本地保险库。浏览器缓存位于用户缓存目录，如需彻底清理可一并删除 Camoufox 缓存目录。
+- **卸载**：删除安装目录即可移除程序、核心包、依赖与本地保险库。桌面版浏览器缓存位于用户缓存目录，如需彻底清理可一并删除 Camoufox 缓存目录。
 
 ### 手动安装
 
@@ -186,8 +229,8 @@ install.sh / install.ps1
   ├─ 下载 delta_key.py 与 core/<平台>/py<版本>.zip
   ├─ 校验压缩包并解压到 core/<平台>/py<版本>/
   ├─ python delta_key.py --setup
-  │    ├─ 安装 requests / websocket-client / cryptography / camoufox 到 .deps/pyXY/
-  │    └─ 获取 Camoufox 浏览器
+  │    ├─ 桌面：安装 requests / websocket-client / cryptography / camoufox 到 .deps/pyXY/，获取 Camoufox 浏览器
+  │    └─ Termux：安装 Chromium / Node.js / python-greenlet / python-cryptography，pip 安装 Playwright arm64 驱动
   └─ 启动终端面板
 ```
 
@@ -214,7 +257,7 @@ python delta_key.py
   │
   └─ 完整流程
        ├─ 请求 LootLabs 分享页，取得会话参数
-       ├─ Camoufox 打开验证页面，完成 Cloudflare Turnstile
+       ├─ 浏览器打开验证页面，完成 Cloudflare Turnstile（桌面 Camoufox / Termux Chromium）
        ├─ 提交验证并解析 WebSocket 消息，取得 Platoboost 目标地址
        ├─ 浏览器打开 Platoboost 页面并按状态推进
        └─ 提取 FREE_ 开头的密钥，写入结果缓存与历史记录
@@ -230,21 +273,22 @@ python delta_key.py
 | --- | --- | --- | --- | --- |
 | Linux | x86_64 | `linux_x64` | `install.sh` | 已实机验证：安装脚本、Python 3.10–3.14 核心加载、`--setup`/`--doctor` |
 | Linux | arm64 | `linux_arm64` | `install.sh` | 运行时已构建，未实机验证 |
-| Android Termux | arm64 | `android_arm64` | `install.sh` | 运行时已构建，未实机验证 |
+| Android Termux（原生） | arm64 | `android_arm64` | Termux 内运行 `install.sh` | 运行时已构建，安装与浏览器路径已实现，未实机完成出钥验证 |
 | macOS | Intel | `macos_x64` | `install.sh` | 运行时已构建，未实机验证 |
 | macOS | Apple Silicon | `macos_arm64` | `install.sh` | 运行时已构建，未实机验证 |
 | Windows 10/11 | x64 | `windows_x64` | `install.ps1`、`start.bat` | 运行时已构建，未实机验证 |
 
-每个平台提供 Python 3.10、3.11、3.12、3.13、3.14 五个核心包，共 30 个组合。每个组合绑定对应的平台与 Python 次版本，不能混用。
+仓库按 6 个平台键 × 5 个 Python 版本生成 30 个核心包，每个组合绑定对应的平台与 Python 次版本，不能混用。其中 `android_arm64` 对应原生 Android Termux 的 Python 环境，浏览器层改为系统 Chromium 与 Playwright。
 
-不在支持范围的环境：32 位 x86、Windows ARM64、Linux armv7、Linux riscv64，以及 Python 3.10 以下或 3.15 以上版本。
+不在支持范围的环境：32 位 x86、Windows ARM64、Linux armv7、Linux riscv64、x86 架构的 Android，以及 Python 3.10 以下或 3.15 以上版本。
 
 Python 与依赖说明：
 
 - 启动器使用标准库，语法兼容 Python 3.8，仅用于在版本不匹配时给出提示并切换到受支持的 Python。
 - 自动查找顺序：`python3.13` → `3.12` → `3.11` → `3.14` → `3.10` → `python3` → `python`；Windows 下依次使用 `py -3.13`、`-3.12` 等。
 - 依赖安装在程序目录的 `.deps/pyXY/`，按 Python 次版本隔离。
-- 浏览器优先执行 `python -m camoufox fetch`；遇到 GitHub API 403 或下载失败时，从 Camoufox 官方 GitHub Release 下载对应平台压缩包，校验路径后解压到 Camoufox 缓存目录。
+- 桌面浏览器优先执行 `python -m camoufox fetch`；遇到 GitHub API 403 或下载失败时，从 Camoufox 官方 GitHub Release 下载对应平台压缩包，校验路径后解压到 Camoufox 缓存目录。
+- Android Termux 使用 `pkg` 安装的 Chromium 与 pip 安装的 Playwright arm64 驱动；驱动只保留 arm64 平台包与补丁后的启动脚本，不需要下载 Camoufox。
 
 ## 命令行用法
 
@@ -294,7 +338,7 @@ python3 delta_key.py --doctor
 ```text
 url                    LootLabs 链接；省略时使用已保存链接
 -c, --cookie COOKIE    LootLabs Cookie；也可用环境变量 LOOTLABS_COOKIE
---setup                检查并自动安装依赖与 Camoufox 浏览器
+--setup                检查并自动安装依赖与浏览器（桌面 Camoufox / Termux Chromium）
 --doctor               检查 Python、依赖、浏览器、配置与保险库
 --no-cache             忽略结果与 ticket 缓存，完整重跑 LootLabs
 --no-input             跳过交互询问，直接使用参数和已保存配置
@@ -321,7 +365,7 @@ url                    LootLabs 链接；省略时使用已保存链接
 | 02 | 输入链接 | 更换并加密保存链接，可立即解析 |
 | 03 | 更新 Cookie | 更换或清除加密保存的 Cookie |
 | 04 | 密钥中心 | 总览、记录、缓存、引擎、保险库 |
-| 05 | 引擎预热 | 在后台提前启动 Camoufox |
+| 05 | 引擎预热 | 在后台提前启动浏览器（桌面 Camoufox / Termux Chromium） |
 | 06 | 复制密钥 | 复制最近一次获得的密钥 |
 | 07 | 偏好设置 | 缓存、自动复制、常驻预热、历史条数 |
 | 08 | 清除数据 | 按项清除 Cookie、链接、缓存、记录 |
@@ -341,7 +385,7 @@ url                    LootLabs 链接；省略时使用已保存链接
 | --- | --- | --- |
 | 同一链接、密钥有效期内再次查询 | 核心 0.0s，界面约 0.36s | 结果缓存直接返回，剩余时间按真实时间递减 |
 | ticket 仍在有效期内 | 约 1s | 只查询一次 Platoboost 状态接口 |
-| 全新链接 | 约 25–38s | 启动 Camoufox、加载 Turnstile 并等待验证通过 |
+| 全新链接 | 约 25–38s | 启动浏览器、加载 Turnstile 并等待验证通过 |
 
 ## 核心保护与本地保险库
 
@@ -383,7 +427,7 @@ delta-key/
 │   └── android_arm64/
 ├── config.example.json  偏好配置模板
 ├── requirements.txt     Python 依赖清单
-├── install.sh           Linux / macOS / Termux 安装脚本
+├── install.sh           Linux / macOS / Android Termux 安装脚本
 ├── install.ps1          Windows PowerShell 安装脚本
 ├── start.bat            Windows 启动脚本
 ├── SECURITY.md          核心保护、保险库与下载来源说明
@@ -417,6 +461,10 @@ python3 delta_key.py --setup
 
 删除程序目录下的 `.deps/pyXY/` 后重新运行 `--setup`。国内网络可通过 `PIP_INDEX_URL` 指定可用镜像。
 
+**Termux 安装或浏览器启动失败**
+
+先在 Termux 内执行 `python3 delta_key.py --doctor`，确认 `chromium` 与 `node` 路径存在。缺少依赖时运行 `python3 delta_key.py --setup` 重新准备；软件源下载失败时先执行 `termux-change-repo` 切换镜像。若日志提示 `Unsupported platform: android`，删除 `.deps/pyXY/` 后重新运行 `--setup`，让启动器重装并修补 Playwright 驱动。
+
 **Python 版本不在支持范围**
 
 运行环境要求 64 位 Python 3.10–3.14。启动器会尝试切换到本机已安装的受支持版本；若本机只有 3.8、3.9 或 3.15 及以上版本，重新运行安装脚本安装 3.10–3.14，或手动安装后重试。
@@ -442,7 +490,7 @@ python3 delta_key.py --setup
 - 支持 LootLabs → Platoboost 流程中“完成 Cloudflare 验证后直接返回密钥”的任务。Google / Discord 登录解锁、hCaptcha、Linkvertise、Work.ink 等类型会返回错误。
 - 全新链接必须完成 Cloudflare Turnstile 验证，实际耗时受网络与验证页面影响；结果缓存命中时才能立即返回。
 - 目标 ticket 过期后需要重新走完整解析。
-- 验证环境为 Linux x86_64：安装脚本完整流程、Python 3.10–3.14 核心加载与 `--doctor` 已通过；macOS、Windows、Termux、Linux arm64 的运行时已构建，安装与运行路径按同一接口实现，尚未实机验证。
+- 验证环境为 Linux x86_64：安装脚本完整流程、Python 3.10–3.14 核心加载与 `--doctor` 已通过；macOS、Windows、Linux arm64 与 Android Termux 的运行时已构建，安装与运行路径按同一接口实现，尚未实机验证。Android Termux 的 Chromium 路径已按 Termux 官方包与 Playwright 手机端补丁实现，真机验证时需留意浏览器启动与 Turnstile 通过情况。
 - 服务端接口或页面结构变化可能影响解析流程，需要通过 Release 更新。
 - 本项目用于个人学习与自动化测试；使用前请确认符合 LootLabs、Platoboost 及相关服务的使用条款。
 

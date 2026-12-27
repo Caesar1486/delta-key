@@ -29,6 +29,7 @@
 
 - Python 依赖通过 pip 安装到程序目录的 `.deps/pyXY/`，不修改系统 Python 环境；安装源依次尝试 `PIP_INDEX_URL`、默认 PyPI、清华镜像与阿里云镜像。
 - Camoufox 浏览器优先通过 `python -m camoufox fetch` 获取；失败时从 `daijro/camoufox` 的 GitHub Release 下载与 `camoufox==0.5.9` 锁定版本一致的平台压缩包。
+- Android Termux 版本通过 `pkg` 安装 Termux 官方仓库中的 `chromium`、`nodejs`、`python-greenlet` 与 `python-cryptography`，并通过 pip 安装与当前 Python 版本匹配的 Playwright arm64 wheel；Playwright 驱动在本地写入平台识别补丁后启动系统 Chromium，不下载 Camoufox。
 - 浏览器压缩包解压前检查成员路径，拒绝绝对路径与 `..` 路径；解压后写入 `version.json`、`config.json` 与 `.0.5_FLAG`，并用 `camoufox_path(download_if_missing=False)` 复核目录。
 - `install.sh` / `install.ps1` 通过 jsDelivr 精确版本镜像下载启动器与当前平台的核心压缩包，失败时回退 GitHub Release 与 raw 地址。核心压缩包解压前用 `zipfile` 校验完整性并拒绝绝对路径与 `..` 成员。
 - Release 附件提供 `SHA256SUMS`，覆盖 `delta_key.py`、安装脚本、`start.bat` 与 30 个核心压缩包。

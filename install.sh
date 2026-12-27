@@ -4,7 +4,7 @@ set -u
 REPO="Caesar1486/delta-key"
 RAW_BASE="https://raw.githubusercontent.com/$REPO/main"
 REL_BASE="https://github.com/$REPO/releases/latest/download"
-MIRROR_TAG_FALLBACK="v4.1.0"
+MIRROR_TAG_FALLBACK="v4.1.1"
 MIRROR_HOSTS="fastly.jsdelivr.net testingcf.jsdelivr.net gcore.jsdelivr.net cdn.jsdelivr.net"
 MIRROR_BASES=""
 LOADER_FILE="delta_key.py"
@@ -99,10 +99,10 @@ esac
 step "检查环境"
 OS="linux"
 UNAME_S="$(uname -s 2>/dev/null || echo unknown)"
-if [ -n "${TERMUX_VERSION:-}" ] || [ -d /data/data/com.termux/files/usr ]; then
-    OS="termux"
-elif [ "$UNAME_S" = "Darwin" ]; then
+if [ "$UNAME_S" = "Darwin" ]; then
     OS="macos"
+elif [ -n "${TERMUX_VERSION:-}" ] && [ -d /data/data/com.termux/files/usr ] && [ ! -f /etc/os-release ]; then
+    OS="termux"
 fi
 info "平台：$OS"
 
@@ -179,7 +179,7 @@ fi
 ok "Python $("$PY" -c 'import platform; print(platform.python_version())')（$PY）"
 
 PLATKEY=$("$PY" - <<'PYEOF'
-import os, platform, sys
+import platform, sys
 if sys.maxsize <= 2**32:
     print("")
     raise SystemExit(0)
@@ -190,17 +190,15 @@ if sys.platform.startswith("win"):
 elif sys.platform == "darwin":
     key = {"arm64": "macos_arm64", "x64": "macos_x64"}.get(m, "")
 elif sys.platform.startswith("linux"):
-    termux = bool(os.environ.get("TERMUX_VERSION")) or os.path.isdir("/data/data/com.termux/files/usr")
-    if termux:
-        key = "android_arm64" if m == "arm64" else ""
-    else:
-        key = {"x64": "linux_x64", "arm64": "linux_arm64"}.get(m, "")
+    key = {"x64": "linux_x64", "arm64": "linux_arm64"}.get(m, "")
+elif sys.platform == "android":
+    key = "android_arm64" if m == "arm64" else ""
 else:
     key = ""
 print(key)
 PYEOF
 )
-[ -n "$PLATKEY" ] || die "当前平台或 Python 架构不受支持（仅提供 64 位 Linux/macOS/Windows/Termux）"
+[ -n "$PLATKEY" ] || die "当前平台或 Python 架构不受支持（仅提供 64 位 Linux/macOS/Windows/Android Termux）"
 PYTAG=$("$PY" -c 'import sys; print("%d%d" % sys.version_info[:2])')
 CORE_NAME="delta_core_${PLATKEY}_py${PYTAG}.zip"
 CORE_REL="core/${PLATKEY}/py${PYTAG}.zip"

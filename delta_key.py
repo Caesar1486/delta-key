@@ -15,7 +15,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-VERSION = "4.1.0"
+VERSION = "4.1.1"
 BASE_DIR = Path(__file__).resolve().parent
 DEPS_DIR = BASE_DIR / ".deps" / ("py%d%d" % (sys.version_info[0], sys.version_info[1]))
 MIN_ENGINE = (3, 10)
@@ -27,6 +27,13 @@ REQUIREMENTS = [
     "cryptography>=42.0.0",
     "camoufox==0.5.9",
 ]
+ANDROID_REQUIREMENTS = [
+    "requests>=2.31.0",
+    "websocket-client>=1.6.0",
+    "pyee",
+]
+PLAYWRIGHT_VERSION = "1.66.1"
+ANDROID_STEALTH_FLAG = "Object.defineProperty(process, \"platform\""
 PIP_INDEXES = [
     os.environ.get("PIP_INDEX_URL") or "",
     "",
@@ -294,18 +301,35 @@ if DEPS_DIR.is_dir():
         sys.path.insert(0, _deps_str)
 
 
+def _is_android():
+    return sys.platform == "android"
+
+
 def _deps_ok():
-    for name in ("requests", "websocket", "cryptography", "camoufox"):
-        try:
-            if importlib.util.find_spec(name) is None:
+    if _is_android():
+        for name in ("requests", "websocket", "cryptography", "greenlet", "playwright"):
+            try:
+                if importlib.util.find_spec(name) is None:
+                    return False
+            except Exception:
                 return False
-        except Exception:
-            return False
-    probe = (
-        "import requests, websocket\n"
-        "from cryptography.hazmat.primitives.ciphers.aead import AESGCM\n"
-        "from camoufox.sync_api import Camoufox\n"
-    )
+        probe = (
+            "import requests, websocket, greenlet\n"
+            "from cryptography.hazmat.primitives.ciphers.aead import AESGCM\n"
+            "from playwright.sync_api import sync_playwright\n"
+        )
+    else:
+        for name in ("requests", "websocket", "cryptography", "camoufox"):
+            try:
+                if importlib.util.find_spec(name) is None:
+                    return False
+            except Exception:
+                return False
+        probe = (
+            "import requests, websocket\n"
+            "from cryptography.hazmat.primitives.ciphers.aead import AESGCM\n"
+            "from camoufox.sync_api import Camoufox\n"
+        )
     env = os.environ.copy()
     if DEPS_DIR.is_dir():
         old = env.get("PYTHONPATH") or ""
@@ -356,9 +380,193 @@ def _ensure_pip():
     return False
 
 
+def _termux_prefix():
+    return Path(os.environ.get("PREFIX") or "/data/data/com.termux/files/usr")
+
+
+def _android_chromium_path():
+    env_path = os.environ.get("PLAYWRIGHT_CHROMIUM_PATH") or ""
+    prefix = _termux_prefix()
+    candidates = [
+        env_path,
+        str(prefix / "lib" / "chromium" / "chrome"),
+        str(prefix / "lib" / "chromium" / "chromium-launcher.sh"),
+        str(prefix / "bin" / "chromium-browser"),
+        str(prefix / "bin" / "chromium"),
+        shutil.which("chromium-browser") or "",
+        shutil.which("chromium") or "",
+    ]
+    for item in candidates:
+        if item and os.path.isfile(item) and os.access(item, os.X_OK):
+            return os.path.realpath(item)
+    return ""
+
+
+def _android_node_path():
+    env_path = os.environ.get("PLAYWRIGHT_NODEJS_PATH") or ""
+    prefix = _termux_prefix()
+    candidates = [
+        env_path,
+        shutil.which("node") or "",
+        str(prefix / "bin" / "node"),
+    ]
+    for item in candidates:
+        if item and os.path.isfile(item) and os.access(item, os.X_OK):
+            return os.path.realpath(item)
+    return ""
+
+
+def _android_playwright_target():
+    return DEPS_DIR / "playwright" / "driver" / "package" / "lib" / "coreBundle.js"
+
+
+def _android_playwright_patched():
+    target = _android_playwright_target()
+    try:
+        with open(str(target), "r", encoding="utf-8", errors="ignore") as fh:
+            return ANDROID_STEALTH_FLAG in fh.read(4096)
+    except Exception:
+        return False
+
+
+def _android_playwright_patch():
+    target = _android_playwright_target()
+    if not target.is_file():
+        return False
+    if _android_playwright_patched():
+        return True
+    try:
+        content = target.read_text(encoding="utf-8", errors="ignore")
+        payload = (
+            'Object.defineProperty(process, "platform", {value: "linux", configurable: true});\n'
+            'try { Object.defineProperty(require("os"), "platform", {value: () => "linux", configurable: true}); } catch (e) {}\n'
+        )
+        target.write_text(payload + content, encoding="utf-8")
+        return _android_playwright_patched()
+    except Exception:
+        return False
+
+
+def _android_env(extra=None):
+    env = os.environ.copy()
+    env["DEBIAN_FRONTEND"] = "noninteractive"
+    chrome = _android_chromium_path()
+    node = _android_node_path()
+    if chrome:
+        env["PLAYWRIGHT_CHROMIUM_PATH"] = chrome
+    if node:
+        env["PLAYWRIGHT_NODEJS_PATH"] = node
+    env["PLAYWRIGHT_CHROMIUM_USE_HEADLESS_NEW"] = "1"
+    env["PW_EXPERIMENTAL_CHROMIUM_USE_HEADLESS_NEW"] = "1"
+    env["PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD"] = "1"
+    if extra:
+        env.update(extra)
+    return env
+
+
+def _android_pkg_system():
+    env = os.environ.copy()
+    env["DEBIAN_FRONTEND"] = "noninteractive"
+    steps = [
+        (["pkg", "install", "-y", "x11-repo"], "启用 x11-repo"),
+        (["pkg", "update", "-y"], "刷新软件源"),
+        (["pkg", "install", "-y", "chromium", "nodejs", "python-greenlet", "python-cryptography"], "安装 Chromium / Node.js / Python 扩展"),
+    ]
+    for cmd, label in steps:
+        code, out = _spinner_run(cmd, label, env=env)
+        if code != 0:
+            _fail(label + " 失败")
+            for line in (out or "").splitlines()[-8:]:
+                _emit("    " + _dim(_cut(line, _cols() - 6)))
+            _emit("    " + _dim("可先执行 termux-change-repo 切换软件源镜像，再重新运行"))
+            raise SystemExit(2)
+
+
+def _android_install_deps():
+    _step("准备 Termux 原生浏览器环境")
+    _emit("  " + _dim("安装 Chromium、Node.js 与 Termux 原生 Python 扩展"))
+    _android_pkg_system()
+    _ok("Chromium 与 Node.js 已安装")
+    if not _ensure_pip():
+        _fail("pip 不可用，无法自动安装依赖")
+        raise SystemExit(2)
+    indexes = []
+    for item in PIP_INDEXES:
+        if item not in indexes:
+            indexes.append(item)
+    pyver = "%d.%d" % sys.version_info[:2]
+    ok = False
+    last_err = ""
+    for index in indexes:
+        last_err = ""
+        shutil.rmtree(str(DEPS_DIR), ignore_errors=True)
+        DEPS_DIR.mkdir(parents=True, exist_ok=True)
+        common = [
+            sys.executable, "-m", "pip", "install",
+            "--disable-pip-version-check", "--no-warn-script-location",
+            "--progress-bar", "off", "-q", "--timeout", "30", "--retries", "2",
+            "--target", str(DEPS_DIR),
+        ]
+        if index:
+            common.extend(["-i", index])
+        code, out = _spinner_run(common + ANDROID_REQUIREMENTS, "安装 Python 依赖")
+        if code != 0:
+            last_err = out[-600:] if out else "pip 返回 %d" % code
+            continue
+        cmd_pw = [
+            sys.executable, "-m", "pip", "install",
+            "--disable-pip-version-check", "--no-warn-script-location",
+            "--progress-bar", "off", "-q", "--timeout", "60", "--retries", "2",
+            "--target", str(DEPS_DIR), "--no-deps", "--only-binary=:all:",
+            "--platform", "manylinux_2_17_aarch64",
+            "--python-version", pyver, "--implementation", "py", "--abi", "none",
+            "playwright==" + PLAYWRIGHT_VERSION,
+        ]
+        if index:
+            cmd_pw.extend(["-i", index])
+        code, out = _spinner_run(cmd_pw, "安装 Playwright（arm64）")
+        if code != 0:
+            last_err = out[-600:] if out else "pip 返回 %d" % code
+            continue
+        unused_node = DEPS_DIR / "playwright" / "driver" / "node"
+        try:
+            if unused_node.is_file():
+                unused_node.unlink()
+        except Exception:
+            pass
+        if not _android_playwright_patch():
+            last_err = "Playwright 平台补丁写入失败"
+            continue
+        env = _android_env()
+        old = env.get("PYTHONPATH") or ""
+        env["PYTHONPATH"] = str(DEPS_DIR) + ((os.pathsep + old) if old else "")
+        probe = (
+            "import requests, websocket, greenlet\n"
+            "from cryptography.hazmat.primitives.ciphers.aead import AESGCM\n"
+            "from playwright.sync_api import sync_playwright\n"
+        )
+        vcode = subprocess.call([sys.executable, "-c", probe], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
+        if vcode == 0:
+            ok = True
+            break
+        last_err = "依赖安装后导入验证失败"
+    if not ok:
+        _fail("Termux 运行环境安装失败")
+        if last_err:
+            for line in str(last_err).splitlines()[-6:]:
+                _emit("    " + _dim(_cut(line, _cols() - 6)))
+        _emit("    " + _dim("可先执行 termux-change-repo 切换软件源，再运行 python delta_key.py --setup"))
+        raise SystemExit(2)
+    _ok("依赖已安装到 .deps/py%d%d" % (sys.version_info[0], sys.version_info[1]))
+    _reexec(extra_env={"DELTA_DEPS_READY": "1"})
+
+
 def _install_deps():
     _step("准备运行环境")
     _emit("  Python %s · %s %s" % (platform.python_version(), platform.system(), platform.machine()))
+    if _is_android():
+        _android_install_deps()
+        return
     if not _ensure_pip():
         _fail("pip 不可用，无法自动安装依赖")
         _emit("    " + _dim("Debian/Ubuntu 可先执行：sudo apt install python3-pip python3-venv"))
@@ -411,6 +619,8 @@ def _install_deps():
 
 
 def _browser_ready():
+    if _is_android():
+        return bool(_android_chromium_path() and _android_node_path() and _android_playwright_patched())
     try:
         from camoufox.pkgman import camoufox_path
 
@@ -585,9 +795,28 @@ def _install_browser_direct(reason=""):
     raise RuntimeError(last_err or "浏览器下载失败")
 
 
+def _android_install_browser():
+    _step("准备 Termux 原生浏览器")
+    if not (_android_chromium_path() and _android_node_path()):
+        _android_pkg_system()
+    if not _android_playwright_patch():
+        _fail("Playwright 平台补丁写入失败")
+        _emit("    " + _dim("可删除 .deps 目录后重试：python delta_key.py --setup"))
+        raise SystemExit(2)
+    chrome = _android_chromium_path()
+    env = _android_env()
+    _ok("浏览器已就绪 · Chromium %s" % chrome)
+    if not env.get("PLAYWRIGHT_NODEJS_PATH"):
+        _fail("Node.js 路径未找到")
+        raise SystemExit(2)
+    return True
+
+
 def _install_browser():
     if _browser_ready():
         return True
+    if _is_android():
+        return _android_install_browser()
     _step("准备 Camoufox 浏览器")
     env = os.environ.copy()
     if DEPS_DIR.is_dir():
@@ -648,20 +877,22 @@ def _platform_key():
             return "macos_x64"
         return None
     if sys.platform.startswith("linux"):
-        termux = bool(os.environ.get("TERMUX_VERSION")) or Path("/data/data/com.termux/files/usr").exists()
-        if termux:
-            return "android_arm64" if machine == "arm64" else None
         if machine == "x64":
             return "linux_x64"
         if machine == "arm64":
             return "linux_arm64"
+    if sys.platform == "android":
+        return "android_arm64" if machine == "arm64" else None
     return None
 
 
 def _core_manifest():
     key = _platform_key()
     if not key:
-        _fail("当前平台不受支持：%s %s（仅提供 64 位 Linux、macOS、Windows、Termux 运行时）" % (platform.system(), platform.machine()))
+        if sys.platform == "android":
+            _fail("原生 Termux 不支持：Camoufox 没有 Android 浏览器包，请在 proot-distro Ubuntu arm64 中运行（见 README「Android Termux」）")
+        else:
+            _fail("当前平台不受支持：%s %s（仅提供 64 位 Linux、macOS、Windows 运行时）" % (platform.system(), platform.machine()))
         raise SystemExit(2)
     pyver = "%d%d" % sys.version_info[:2]
     expect_py = "%d.%d" % sys.version_info[:2]
@@ -756,9 +987,7 @@ def main():
         import requests
         import websocket
         import cryptography
-        from camoufox.pkgman import camoufox_path
 
-        browser_path = camoufox_path(download_if_missing=False)
         _step("运行环境")
         _ok("Python %s · %s %s" % (platform.python_version(), platform.system(), platform.machine()))
         _ok("requests %s · websocket-client %s · cryptography %s" % (
@@ -766,7 +995,17 @@ def main():
             getattr(websocket, "__version__", "?"),
             getattr(cryptography, "__version__", "?"),
         ))
-        _ok("Camoufox 浏览器 %s" % Path(browser_path).name)
+        if _is_android():
+            try:
+                from playwright._repo_version import version as pw_version
+            except Exception:
+                pw_version = "?"
+            _ok("Playwright %s · Chromium %s" % (pw_version, _android_chromium_path() or "未找到"))
+        else:
+            from camoufox.pkgman import camoufox_path
+
+            browser_path = camoufox_path(download_if_missing=False)
+            _ok("Camoufox 浏览器 %s" % Path(browser_path).name)
         chunk_count = sum(len(v) for v in core_modules.values())
         _ok("加密核心 %s · py%s · %d 个受保护模块" % (core_key, core_pyver, chunk_count))
         _emit("")
