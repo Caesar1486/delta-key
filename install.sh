@@ -4,7 +4,7 @@ set -u
 REPO="Caesar1486/delta-key"
 RAW_BASE="https://raw.githubusercontent.com/$REPO/main"
 REL_BASE="https://github.com/$REPO/releases/latest/download"
-MIRROR_TAG_FALLBACK="v4.1.7"
+MIRROR_TAG_FALLBACK="v4.2.0"
 MIRROR_HOSTS="fastly.jsdelivr.net testingcf.jsdelivr.net gcore.jsdelivr.net cdn.jsdelivr.net"
 MIRROR_BASES=""
 LOADER_FILE="delta_key.py"

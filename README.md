@@ -8,7 +8,7 @@
 
 LootLabs → Platoboost（Delta）密钥工具。输入 LootLabs 分享链接与可选的 LootLabs Cookie，程序自动完成 Cloudflare Turnstile 验证、WebSocket 地址解析与 Platoboost 状态查询，在终端面板或命令行输出 `FREE_` 开头的 32 位十六进制密钥。
 
-- 终端面板：菜单选择、分页密钥中心、缓存秒解、进度条与剪贴板复制
+- 终端面板：彩色菜单、分页密钥中心、缓存命中、进度条与剪贴板复制
 - 命令行调用：支持 JSON 输出与无交互模式，适合脚本集成
 - 本地保险库：链接、Cookie、缓存与记录经 AES-256-GCM 加密保存
 - 核心保护：核心模块以 PyArmor 保护字节码与原生运行时发布
@@ -91,9 +91,9 @@ pkg install -y python curl ca-certificates
 cd ~
 rm -f dk-install.sh dk-install.sh.part
 for u in \
-  https://fastly.jsdelivr.net/gh/Caesar1486/delta-key@v4.1.7/install.sh \
-  https://testingcf.jsdelivr.net/gh/Caesar1486/delta-key@v4.1.7/install.sh \
-  https://gcore.jsdelivr.net/gh/Caesar1486/delta-key@v4.1.7/install.sh; do
+  https://fastly.jsdelivr.net/gh/Caesar1486/delta-key@v4.2.0/install.sh \
+  https://testingcf.jsdelivr.net/gh/Caesar1486/delta-key@v4.2.0/install.sh \
+  https://gcore.jsdelivr.net/gh/Caesar1486/delta-key@v4.2.0/install.sh; do
   echo "尝试 $u"
   if curl -fsSL --connect-timeout 8 -m 45 -o dk-install.sh.part "$u"; then
     mv dk-install.sh.part dk-install.sh
@@ -127,7 +127,7 @@ python3 delta_key.py
 - Termux 进程在息屏或切到后台后可能被 Android 回收；运行前可执行 `termux-wake-lock`，结束后执行 `termux-wake-unlock`。
 - 手机端使用 Chromium 代替 Camoufox，验证码页面的渲染与点击流程已按桌面视口（1280×800）适配；首次启动浏览器会慢于电脑。
 - Termux 软件源下载失败时，先执行 `termux-change-repo` 选择可用镜像，再重新运行安装脚本或 `--setup`。
-- 该方案使用 Termux 官方 Chromium、Node.js 与 Playwright 的 Android 平台补丁；当前验证环境为 Linux x86_64，原生 Termux 路径尚未在真机上完成完整出钥验证。遇到报错请用 `python3 delta_key.py --debug` 保留截图与终端输出。
+- 该方案使用 Termux 官方 Chromium、Node.js 与 Playwright 的 Android 平台补丁；当前验证环境为 Linux x86_64，原生 Termux 上已能启动面板，但尚未在真机完成完整密钥解析验证。遇到报错请用 `python3 delta_key.py --debug` 保留截图与终端输出。
 
 ### 第 2 步：首次配置
 
@@ -158,10 +158,10 @@ py -3 delta_key.py
 
 也可以直接双击安装目录中的 `start.bat`。进入面板后：
 
-- 选择 `01 一键秒解`：使用已保存的链接与 Cookie 解析；结果缓存命中时直接返回密钥。
-- 选择 `02 输入链接`：更换并加密保存链接。
-- 选择 `03 更新 Cookie`：更换或清除 Cookie。
-- 选择 `04 密钥中心`：查看记录、缓存、引擎状态与保险库信息。
+- 选择 `01 解析密钥`：使用已保存的链接与 Cookie 解析；结果缓存命中时直接返回密钥。
+- 选择 `02 设置链接`：更换并保存 LootLabs 分享链接。
+- 选择 `03 设置 Cookie`：更换或清除 LootLabs Cookie。
+- 选择 `04 密钥中心`：查看记录、缓存、浏览器状态与本地数据信息。
 - 选择 `09 退出`，或按 `q`：关闭浏览器与面板。
 
 ### 第 4 步：更新与卸载
@@ -199,7 +199,7 @@ Cookie 是浏览器访问 `links.lootlabs.gg` 时保存的会话数据，通常�
 
 Delta Key 将 Cookie 作为请求头，仅用于访问 `links.lootlabs.gg`。部分链接可以不携带 Cookie 解析；当页面要求登录会话、返回 403 或会话失效时，需要填入有效的 LootLabs Cookie。
 
-Cookie 可以留空，也可以随时通过主菜单 `03 更新 Cookie` 更换。保存后的 Cookie 会进入 AES-256-GCM 加密保险库。
+Cookie 可以留空，也可以随时通过主菜单 `03 设置 Cookie` 更换。保存后的 Cookie 会进入 AES-256-GCM 加密保险库。
 
 ### 如何获取 Cookie
 
@@ -223,7 +223,7 @@ uid=...; __stripe_mid=...; __stripe_sid=...
 
 - 请使用自己浏览器里的 Cookie，不要粘贴他人提供的 Cookie。
 - Cookie 具有登录态效力，不要发到群聊、Issue、截图或公开日志中。
-- Cookie 过期或被服务端注销后，重新按上述步骤获取，并在面板中选择 `03 更新 Cookie`。
+- Cookie 过期或被服务端注销后，重新按上述步骤获取，并在面板中选择 `03 设置 Cookie`。
 - 手机浏览器通常不提供完整的开发者工具；可先在电脑浏览器登录同一 LootLabs 账号，获取 Cookie 后粘贴到面板。如果提示会话无效，改在运行程序的设备上用支持开发者工具的浏览器重新获取。
 
 ## 运行流程
@@ -261,7 +261,7 @@ python delta_key.py
   ├─ 结果缓存：key 尚未过期 → 直接返回密钥
   │
   ├─ ticket 缓存：已有目标地址 → 查询 Platoboost 会话状态
-  │    └─ 已出钥或在有效期内 → 返回密钥
+  │    └─ 已获取密钥且在有效期内 → 返回密钥
   │
   └─ 完整流程
        ├─ 请求 LootLabs 分享页，取得会话参数
@@ -281,7 +281,7 @@ python delta_key.py
 | --- | --- | --- | --- | --- |
 | Linux | x86_64 | `linux_x64` | `install.sh` | 已实机验证：安装脚本、Python 3.10–3.14 核心加载、`--setup`/`--doctor` |
 | Linux | arm64 | `linux_arm64` | `install.sh` | 运行时已构建，未实机验证 |
-| Android Termux（原生） | arm64 | `android_arm64` | Termux 内运行 `install.sh` | 运行时已构建，安装与浏览器路径已实现，未实机完成出钥验证 |
+| Android Termux（原生） | arm64 | `android_arm64` | Termux 内运行 `install.sh` | 运行时已构建，安装与面板启动已实机验证，尚未在真机完成完整解析验证 |
 | macOS | Intel | `macos_x64` | `install.sh` | 运行时已构建，未实机验证 |
 | macOS | Apple Silicon | `macos_arm64` | `install.sh` | 运行时已构建，未实机验证 |
 | Windows 10/11 | x64 | `windows_x64` | `install.ps1`、`start.bat` | 运行时已构建，未实机验证 |
@@ -369,20 +369,28 @@ url                    LootLabs 链接；省略时使用已保存链接
 
 | 序号 | 功能 | 说明 |
 | --- | --- | --- |
-| 01 | 一键秒解 | 使用已保存链接与 Cookie；结果缓存命中时直接出钥 |
-| 02 | 输入链接 | 更换并加密保存链接，可立即解析 |
-| 03 | 更新 Cookie | 更换或清除加密保存的 Cookie |
-| 04 | 密钥中心 | 总览、记录、缓存、引擎、保险库 |
-| 05 | 引擎预热 | 在后台提前启动浏览器（桌面 Camoufox / Termux Chromium） |
-| 06 | 复制密钥 | 复制最近一次获得的密钥 |
-| 07 | 偏好设置 | 缓存、自动复制、常驻预热、历史条数 |
-| 08 | 清除数据 | 按项清除 Cookie、链接、缓存、记录 |
+| 01 | 解析密钥 | 使用已保存链接与 Cookie；结果缓存命中时直接使用缓存 |
+| 02 | 设置链接 | 更换并保存 LootLabs 分享链接，可立即解析 |
+| 03 | 设置 Cookie | 更换或清除 LootLabs Cookie |
+| 04 | 密钥中心 | 总览、记录、缓存、浏览器、保险库 |
+| 05 | 浏览器预热 | 在后台提前启动浏览器（桌面 Camoufox / Termux Chromium） |
+| 06 | 复制密钥 | 复制最近一次获取的密钥 |
+| 07 | 偏好设置 | 缓存、自动复制、浏览器预热、历史条数 |
+| 08 | 清除数据 | 按项删除 Cookie、链接、缓存、记录 |
 | 09 | 退出 | 关闭浏览器并退出面板 |
+
+界面样式：
+
+- 标题字使用斜体双线 `DELTA KEY`：58 列手机终端显示单行 Slant，40 列窄屏显示双行 Slant，终端较矮时退化为单行 Bubble 或纯文字。
+- 盒框、选中条与进度条采用 24 位色渐变；选中项为青蓝→紫→粉渐变底，深色终端下对比度稳定。
+- 面板在 raw 模式下统一输出 CRLF，输入页、进度页与结果页不会再逐行右移。
+- 结果页的 37 位密钥（`FREE_` + 32 位十六进制）在宽屏单行显示，窄屏按可用宽度均分为多行，不截断也不留单字孤行。
+- 文案只说明当前操作与状态；窄屏自动隐藏菜单副说明，保留主标签与数字键。
 
 按键约定：
 
 - 主菜单：`↑↓` 或 `1-9` 选中，`Enter` 确认，`r` 刷新，`q` 退出。
-- 密钥中心：`←→` / `Tab` / `Home` / `End` 切页，`↑↓` 滚动列表，数字选中条目后按 `Enter` 查看详情、复制或立即秒解，`c` 复制密钥，`r` 刷新，`q` 返回。
+- 密钥中心：`←→` / `Tab` / `Home` / `End` 切页，`↑↓` 滚动列表，数字选中条目后按 `Enter` 查看详情、复制或立即解析，`c` 复制密钥，`r` 刷新，`q` 返回。
 - 结果卡：`c` 复制密钥，`Enter` 继续，`q` 回主菜单。
 - 输入页：`q` 取消；Cookie 输入不回显；回车留空表示沿用已保存值。
 - 进度页：阶段百分比、`█/░` 进度条；步骤文字按终端宽度截断。
@@ -487,7 +495,7 @@ python3 delta_key.py --setup
 
 **链接解析失败或提示会话无效**
 
-先确认链接完整且未过期，再检查 Cookie 是否过期。按 [Cookie：作用与获取方法](#cookie作用与获取方法) 重新获取 Cookie，并通过 `03 更新 Cookie` 或 `-c` 参数传入。仍失败时运行 `python3 delta_key.py --debug`，查看 `debug/` 中的截图与 HTML。
+先确认链接完整且未过期，再检查 Cookie 是否过期。按 [Cookie：作用与获取方法](#cookie作用与获取方法) 重新获取 Cookie，并通过 `03 设置 Cookie` 或 `-c` 参数传入。仍失败时运行 `python3 delta_key.py --debug`，查看 `debug/` 中的截图与 HTML。
 
 **如何更换 Python 版本**
 
