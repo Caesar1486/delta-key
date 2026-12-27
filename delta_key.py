@@ -5,6 +5,7 @@ import os
 import platform
 import queue
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -12,15 +13,14 @@ import threading
 import time
 import urllib.request
 import zipfile
-import zlib
 from pathlib import Path
 
-VERSION = "4.0.0"
+VERSION = "4.1.0"
 BASE_DIR = Path(__file__).resolve().parent
-BUNDLE_PATH = BASE_DIR / "delta_core.dat"
 DEPS_DIR = BASE_DIR / ".deps" / ("py%d%d" % (sys.version_info[0], sys.version_info[1]))
 MIN_ENGINE = (3, 10)
-BUNDLE_MAGIC = b"DK50"
+MAX_ENGINE = (3, 14)
+CORE_ROOT = BASE_DIR / "core"
 REQUIREMENTS = [
     "requests>=2.31.0",
     "websocket-client>=1.6.0",
@@ -33,18 +33,6 @@ PIP_INDEXES = [
     "https://pypi.tuna.tsinghua.edu.cn/simple",
     "https://mirrors.aliyun.com/pypi/simple/",
 ]
-_M0 = bytes((
-    87, 25, 179, 120, 53, 36, 124, 143, 106, 155, 17, 191, 89, 176, 177, 86,
-    120, 70, 28, 3, 191, 106, 232, 162, 48, 66, 214, 99, 149, 4, 242, 231,
-))
-_M1 = bytes((
-    20, 152, 49, 150, 10, 113, 146, 23, 203, 72, 237, 28, 226, 23, 162, 222,
-    13, 238, 108, 136, 137, 79, 167, 21, 95, 195, 165, 183, 13, 45, 101, 26,
-))
-_M2 = bytes((
-    28, 17, 13, 111, 138, 120, 18, 93, 166, 50, 85, 168, 144, 48, 67, 83,
-    9, 34, 23, 91, 42, 252, 101, 236, 112, 148, 10, 150, 153, 118, 226, 213,
-))
 _SPIN = "|/-\\"
 
 
@@ -217,19 +205,19 @@ def _spinner_run(cmd, label, env=None, quiet=False):
     return proc.returncode, "\n".join(lines[-20:])
 
 
-def _find_newer_python():
-    test = "import sys; raise SystemExit(0 if sys.version_info[:2] >= (3, 10) else 1)"
+def _find_supported_python():
+    test = "import sys; raise SystemExit(0 if (3, 10) <= sys.version_info[:2] <= (3, 14) else 1)"
     if os.name == "nt":
         py = shutil.which("py")
         if py:
-            for flag in ("-3.13", "-3.12", "-3.11", "-3.10", "-3.14", "-3"):
+            for flag in ("-3.13", "-3.12", "-3.11", "-3.14", "-3.10", "-3"):
                 try:
                     code = subprocess.call([py, flag, "-c", test], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 except Exception:
                     code = 1
                 if code == 0:
                     return [py, flag]
-    names = ["python3.13", "python3.12", "python3.11", "python3.10", "python3.14", "python3", "python"]
+    names = ["python3.13", "python3.12", "python3.11", "python3.14", "python3.10", "python3", "python"]
     for name in names:
         exe = shutil.which(name)
         if not exe:
@@ -292,12 +280,12 @@ if len(sys.argv) >= 2 and sys.argv[1] in ("--help", "-h"):
     print(HELP_TEXT)
     raise SystemExit(0)
 
-if sys.version_info < MIN_ENGINE:
-    newer = _find_newer_python()
+if not (MIN_ENGINE <= sys.version_info[:2] <= MAX_ENGINE):
+    newer = _find_supported_python()
     if newer:
         _reexec(prefix=newer)
-    _fail("核心引擎需要 Python 3.10+（Camoufox 的最低要求），当前为 %s" % platform.python_version())
-    _emit("    " + _dim("请运行 install.sh / install.ps1 自动安装，或手动安装 Python 3.10+ 后重试"))
+    _fail("需要 Python 3.10–3.14，当前为 %s" % platform.python_version())
+    _emit("    " + _dim("请运行 install.sh / install.ps1 自动安装，或手动安装 Python 3.10–3.14 后重试"))
     raise SystemExit(2)
 
 if DEPS_DIR.is_dir():
@@ -638,76 +626,116 @@ def _prepare_environment():
         _install_browser()
 
 
-def _derive_layer_key(seed, salt, info):
-    from cryptography.hazmat.primitives import hashes
-    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
-    return HKDF(algorithm=hashes.SHA256(), length=32, salt=salt, info=info).derive(seed)
+def _machine():
+    name = platform.machine().lower()
+    if name in ("x86_64", "amd64", "x64"):
+        return "x64"
+    if name in ("aarch64", "arm64"):
+        return "arm64"
+    return name
 
 
-def _load_bundle():
-    if not BUNDLE_PATH.is_file():
-        _fail("缺少核心包 delta_core.dat，请重新运行安装脚本")
+def _platform_key():
+    if struct.calcsize("P") != 8:
+        return None
+    machine = _machine()
+    if sys.platform.startswith("win"):
+        return "windows_x64" if machine == "x64" else None
+    if sys.platform == "darwin":
+        if machine == "arm64":
+            return "macos_arm64"
+        if machine == "x64":
+            return "macos_x64"
+        return None
+    if sys.platform.startswith("linux"):
+        termux = bool(os.environ.get("TERMUX_VERSION")) or Path("/data/data/com.termux/files/usr").exists()
+        if termux:
+            return "android_arm64" if machine == "arm64" else None
+        if machine == "x64":
+            return "linux_x64"
+        if machine == "arm64":
+            return "linux_arm64"
+    return None
+
+
+def _core_manifest():
+    key = _platform_key()
+    if not key:
+        _fail("当前平台不受支持：%s %s（仅提供 64 位 Linux、macOS、Windows、Termux 运行时）" % (platform.system(), platform.machine()))
+        raise SystemExit(2)
+    pyver = "%d%d" % sys.version_info[:2]
+    expect_py = "%d.%d" % sys.version_info[:2]
+    core_dir = CORE_ROOT / key / ("py" + pyver)
+    manifest_path = core_dir / "manifest.json"
+    if not manifest_path.is_file():
+        _fail("缺少核心运行时 core/%s/py%s，请重新运行安装脚本" % (key, pyver))
         raise SystemExit(2)
     try:
-        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-    except Exception as exc:
-        _fail("cryptography 加载失败：%s" % exc)
-        raise SystemExit(2)
-    raw = BUNDLE_PATH.read_bytes()
-    if len(raw) < 92 or raw[:4] != BUNDLE_MAGIC:
-        _fail("核心包格式无效，请重新下载最新版本")
-        raise SystemExit(2)
-    salt = raw[4:20]
-    share3 = raw[20:52]
-    nonce1 = raw[52:64]
-    nonce2 = raw[64:76]
-    outer = raw[76:]
-    seed = bytearray(32)
-    for i in range(32):
-        seed[i] = _M0[i] ^ _M1[i] ^ share3[i] ^ _M2[i]
-    try:
-        key1 = _derive_layer_key(bytes(seed), salt, b"delta-key:layer1:v5")
-        key2 = _derive_layer_key(bytes(seed), salt, b"delta-key:layer2:v5")
-        layer1 = AESGCM(key2).decrypt(nonce2, outer, b"DK50:2:" + salt + share3 + nonce1)
-        plain = AESGCM(key1).decrypt(nonce1, layer1, b"DK50:1:" + salt + share3)
-        payload = json.loads(zlib.decompress(plain).decode("utf-8"))
+        info = json.loads(manifest_path.read_text(encoding="utf-8"))
     except Exception:
-        _fail("核心包校验失败：文件损坏、被修改或版本不匹配")
+        _fail("核心运行时清单损坏，请重新运行安装脚本")
         raise SystemExit(2)
-    finally:
-        for i in range(len(seed)):
-            seed[i] = 0
-        try:
-            del key1, key2
-        except Exception:
-            pass
-    if str(payload.get("version")) != VERSION:
-        _fail("核心包版本 %s 与启动器 %s 不一致，请重新下载完整发布包" % (payload.get("version"), VERSION))
+    if str(info.get("version")) != VERSION or info.get("platform") != key or info.get("python") != expect_py:
+        _fail("核心运行时与启动器版本不匹配（需要 %s / %s / py%s），请重新运行安装脚本更新" % (VERSION, key, pyver))
         raise SystemExit(2)
-    modules = payload.get("modules")
-    if not isinstance(modules, dict):
-        _fail("核心包内容不完整，请重新下载")
+    modules = info.get("modules")
+    runtime = info.get("runtime") or "pyarmor_runtime_000000"
+    runtime_dir = core_dir / runtime
+    if not isinstance(modules, dict) or not (runtime_dir / "__init__.py").is_file() or not list(runtime_dir.glob("pyarmor_runtime.*")):
+        _fail("核心运行时不完整，请重新运行安装脚本")
         raise SystemExit(2)
-    return modules
+    for name in ("delta_vault", "delta_key", "delta_ui"):
+        files = modules.get(name)
+        if not isinstance(files, list) or not files:
+            _fail("核心运行时缺少模块：%s，请重新运行安装脚本" % name)
+            raise SystemExit(2)
+        for filename in files:
+            if not isinstance(filename, str) or "/" in filename or "\\" in filename or ".." in filename or not (core_dir / filename).is_file():
+                _fail("核心运行时文件缺失：%s，请重新运行安装脚本" % name)
+                raise SystemExit(2)
+    return core_dir, key, pyver, modules, runtime
 
 
 def _run_core():
-    modules = _load_bundle()
+    core_dir, key, pyver, modules, runtime = _core_manifest()
+    core_path = str(core_dir)
+    if core_path not in sys.path:
+        sys.path.insert(0, core_path)
+    os.environ["DELTA_KEY_HOME"] = str(BASE_DIR)
     import types
 
-    order = ("delta_vault", "delta_key", "delta_ui")
-    for name in order:
-        source = modules.get(name)
-        if not isinstance(source, str) or not source:
-            _fail("核心模块缺失：%s" % name)
-            raise SystemExit(2)
-        path = str(BASE_DIR / (name + ".py"))
-        code = compile(source, path, "exec")
-        mod = types.ModuleType(name)
-        mod.__file__ = path
-        mod.__package__ = ""
-        sys.modules[name] = mod
-        exec(code, mod.__dict__)
+    for name in ("delta_vault", "delta_key", "delta_ui"):
+        files = modules[name]
+        shared = {}
+        chunks = []
+        for index, filename in enumerate(files):
+            path = core_dir / filename
+            modname = "_delta_core_%s_%d" % (name, index)
+            spec = importlib.util.spec_from_file_location(modname, str(path))
+            if spec is None or spec.loader is None:
+                _fail("核心运行时加载失败：%s" % filename)
+                raise SystemExit(2)
+            mod = importlib.util.module_from_spec(spec)
+            mod.__dict__.update(shared)
+            mod.__package__ = ""
+            mod.__file__ = str(path)
+            sys.modules[modname] = mod
+            try:
+                spec.loader.exec_module(mod)
+            except Exception as exc:
+                _fail("核心运行时加载失败：%s" % exc)
+                raise SystemExit(2)
+            for key_name, value in list(mod.__dict__.items()):
+                if not (key_name.startswith("__") and key_name.endswith("__")):
+                    shared[key_name] = value
+            chunks.append(mod)
+        for mod in chunks:
+            mod.__dict__.update(shared)
+        fake = types.ModuleType(name)
+        fake.__file__ = str(core_dir / files[0])
+        fake.__package__ = ""
+        fake.__dict__.update(shared)
+        sys.modules[name] = fake
     core = sys.modules["delta_key"]
     try:
         result = core.main(sys.argv[1:])
@@ -722,6 +750,7 @@ def main():
         print("delta-key %s" % VERSION)
         return 0
     args = sys.argv[1:]
+    core_dir, core_key, core_pyver, core_modules, core_runtime = _core_manifest()
     _prepare_environment()
     if args == ["--setup"]:
         import requests
@@ -738,7 +767,8 @@ def main():
             getattr(cryptography, "__version__", "?"),
         ))
         _ok("Camoufox 浏览器 %s" % Path(browser_path).name)
-        _ok("加密核心包 delta_core.dat")
+        chunk_count = sum(len(v) for v in core_modules.values())
+        _ok("加密核心 %s · py%s · %d 个受保护模块" % (core_key, core_pyver, chunk_count))
         _emit("")
         _emit("  " + _c("环境就绪", _GREEN, True) + _dim(" · 运行 python delta_key.py 启动面板"))
         return 0

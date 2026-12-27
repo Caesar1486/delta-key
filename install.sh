@@ -4,10 +4,10 @@ set -u
 REPO="Caesar1486/delta-key"
 RAW_BASE="https://raw.githubusercontent.com/$REPO/main"
 REL_BASE="https://github.com/$REPO/releases/latest/download"
-MIRROR_TAG_FALLBACK="v4.0.0"
+MIRROR_TAG_FALLBACK="v4.1.0"
 MIRROR_HOSTS="fastly.jsdelivr.net testingcf.jsdelivr.net gcore.jsdelivr.net cdn.jsdelivr.net"
 MIRROR_BASES=""
-FILES="delta_key.py delta_core.dat"
+LOADER_FILE="delta_key.py"
 
 DIR="${DELTA_KEY_DIR:-$HOME/delta-key}"
 RUN_PANEL=1
@@ -107,9 +107,9 @@ fi
 info "平台：$OS"
 
 find_python() {
-    for c in python3.13 python3.12 python3.11 python3.10 python3.14 python3 python; do
+    for c in python3.13 python3.12 python3.11 python3.14 python3.10 python3 python; do
         if command -v "$c" >/dev/null 2>&1 \
-            && "$c" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)' >/dev/null 2>&1; then
+            && "$c" -c 'import sys; raise SystemExit(0 if (3, 10) <= sys.version_info[:2] <= (3, 14) and sys.maxsize > 2**32 else 1)' >/dev/null 2>&1; then
             PY="$c"
             return 0
         fi
@@ -129,33 +129,33 @@ install_python() {
     fi
     if [ "$OS" = "termux" ]; then
         pkg update -y >/dev/null 2>&1 || true
-        pkg install -y python || die "pkg install python 失败，请手动安装 Python 3.10+ 后重跑"
+        pkg install -y python || die "pkg install python 失败，请手动安装 Python 3.10–3.14 后重跑"
     elif [ "$OS" = "macos" ]; then
         if command -v brew >/dev/null 2>&1; then
             brew install python || die "brew install python 失败"
         else
-            die "缺少 Python 3.10+。请从 https://www.python.org/downloads/ 安装，或先安装 Homebrew 后重试"
+            die "缺少 Python 3.10–3.14。请从 https://www.python.org/downloads/ 安装，或先安装 Homebrew 后重试"
         fi
     elif command -v apt-get >/dev/null 2>&1; then
         $SUDO apt-get update -y >/dev/null 2>&1 || true
-        for pkg in python3 python3.12 python3.11 python3.10 python3.13; do
+        for pkg in python3 python3.13 python3.12 python3.11 python3.10 python3.14; do
             $SUDO apt-get install -y "$pkg" >/dev/null 2>&1 || true
             find_python && return 0
         done
     elif command -v dnf >/dev/null 2>&1; then
-        for pkg in python3.12 python3.11 python3.10 python3; do
+        for pkg in python3.13 python3.12 python3.11 python3.10 python3.14 python3; do
             $SUDO dnf install -y "$pkg" >/dev/null 2>&1 || true
             find_python && return 0
         done
     elif command -v yum >/dev/null 2>&1; then
-        for pkg in python3.12 python3.11 python3.10 python3; do
+        for pkg in python3.13 python3.12 python3.11 python3.10 python3.14 python3; do
             $SUDO yum install -y "$pkg" >/dev/null 2>&1 || true
             find_python && return 0
         done
     elif command -v pacman >/dev/null 2>&1; then
         $SUDO pacman -Sy --noconfirm python || die "pacman 安装 python 失败"
     elif command -v zypper >/dev/null 2>&1; then
-        for pkg in python312 python311 python310 python3; do
+        for pkg in python313 python312 python311 python310 python3; do
             $SUDO zypper -n install "$pkg" >/dev/null 2>&1 || true
             find_python && return 0
         done
@@ -166,17 +166,45 @@ install_python() {
     elif command -v nix-env >/dev/null 2>&1; then
         nix-env -iA nixpkgs.python3 || die "nix-env 安装 python3 失败"
     else
-        die "系统里没有 Python 3.10+，也没有可用的包管理器。请先从 https://www.python.org/downloads/ 安装"
+        die "系统里没有 Python 3.10–3.14，也没有可用的包管理器。请先从 https://www.python.org/downloads/ 安装"
     fi
 }
 
 PY=""
 if ! find_python; then
-    info "没找到 Python 3.10+，尝试自动安装 …"
+    info "没找到 Python 3.10–3.14，尝试自动安装 …"
     install_python
-    find_python || die "仍找不到 Python 3.10+。核心引擎依赖 Camoufox，最低要求 Python 3.10；请手动安装后重跑本脚本"
+    find_python || die "仍找不到 64 位 Python 3.10–3.14，请手动安装后重跑本脚本"
 fi
 ok "Python $("$PY" -c 'import platform; print(platform.python_version())')（$PY）"
+
+PLATKEY=$("$PY" - <<'PYEOF'
+import os, platform, sys
+if sys.maxsize <= 2**32:
+    print("")
+    raise SystemExit(0)
+m = platform.machine().lower()
+m = "x64" if m in ("x86_64", "amd64", "x64") else "arm64" if m in ("aarch64", "arm64") else m
+if sys.platform.startswith("win"):
+    key = "windows_x64" if m == "x64" else ""
+elif sys.platform == "darwin":
+    key = {"arm64": "macos_arm64", "x64": "macos_x64"}.get(m, "")
+elif sys.platform.startswith("linux"):
+    termux = bool(os.environ.get("TERMUX_VERSION")) or os.path.isdir("/data/data/com.termux/files/usr")
+    if termux:
+        key = "android_arm64" if m == "arm64" else ""
+    else:
+        key = {"x64": "linux_x64", "arm64": "linux_arm64"}.get(m, "")
+else:
+    key = ""
+print(key)
+PYEOF
+)
+[ -n "$PLATKEY" ] || die "当前平台或 Python 架构不受支持（仅提供 64 位 Linux/macOS/Windows/Termux）"
+PYTAG=$("$PY" -c 'import sys; print("%d%d" % sys.version_info[:2])')
+CORE_NAME="delta_core_${PLATKEY}_py${PYTAG}.zip"
+CORE_REL="core/${PLATKEY}/py${PYTAG}.zip"
+info "运行时：$PLATKEY / py$PYTAG"
 
 fetch() {
     if command -v curl >/dev/null 2>&1; then
@@ -442,39 +470,79 @@ COLS=$(term_cols)
 mkdir -p "$DIR" || die "创建目录失败：$DIR"
 GITHUB_BROKEN=0
 PREFERRED_BASE=""
-for f in $FILES; do
-    tmp="$DIR/.$f.download"
-    fetched=0
-    for src_base in $PREFERRED_BASE $MIRROR_BASES; do
-        [ -n "$src_base" ] || continue
-        if fetch_show "$src_base/$f" "$tmp" "$f"; then
-            mv -f "$tmp" "$DIR/$f"
-            PREFERRED_BASE="$src_base"
-            fetched=1
-            break
-        fi
-    done
-    if [ "$fetched" != "1" ] && [ "$GITHUB_BROKEN" != "1" ]; then
-        if fetch_show "$REL_BASE/$f" "$tmp" "$f"; then
-            mv -f "$tmp" "$DIR/$f"
-            fetched=1
-        elif fetch_show "$RAW_BASE/$f" "$tmp" "$f"; then
-            mv -f "$tmp" "$DIR/$f"
-            fetched=1
-        else
-            GITHUB_BROKEN=1
-        fi
+tmp="$DIR/.$LOADER_FILE.download"
+fetched=0
+for src_base in $PREFERRED_BASE $MIRROR_BASES; do
+    [ -n "$src_base" ] || continue
+    if fetch_show "$src_base/$LOADER_FILE" "$tmp" "$LOADER_FILE"; then
+        mv -f "$tmp" "$DIR/$LOADER_FILE"
+        PREFERRED_BASE="$src_base"
+        fetched=1
+        break
     fi
-    if [ "$fetched" != "1" ]; then
-        rm -f "$tmp"
-        die "下载失败：$f（检查网络能否访问任一 jsDelivr 镜像或 github.com）"
-    fi
-    ok "$f（已下载完 · $(human_size "$(file_size "$DIR/$f")")）"
 done
+if [ "$fetched" != "1" ] && [ "$GITHUB_BROKEN" != "1" ]; then
+    if fetch_show "$REL_BASE/$LOADER_FILE" "$tmp" "$LOADER_FILE"; then
+        mv -f "$tmp" "$DIR/$LOADER_FILE"
+        fetched=1
+    elif fetch_show "$RAW_BASE/$LOADER_FILE" "$tmp" "$LOADER_FILE"; then
+        mv -f "$tmp" "$DIR/$LOADER_FILE"
+        fetched=1
+    else
+        GITHUB_BROKEN=1
+    fi
+fi
+if [ "$fetched" != "1" ]; then
+    rm -f "$tmp"
+    die "下载失败：$LOADER_FILE（检查网络能否访问任一 jsDelivr 镜像或 github.com）"
+fi
+ok "$LOADER_FILE（已下载完 · $(human_size "$(file_size "$DIR/$LOADER_FILE")")）"
+
+tmp="$DIR/.core.zip.download"
+fetched=0
+for src_base in $PREFERRED_BASE $MIRROR_BASES; do
+    [ -n "$src_base" ] || continue
+    if fetch_show "$src_base/$CORE_REL" "$tmp" "$CORE_NAME"; then
+        mv -f "$tmp" "$DIR/.core.zip"
+        fetched=1
+        break
+    fi
+done
+if [ "$fetched" != "1" ] && [ "$GITHUB_BROKEN" != "1" ]; then
+    if fetch_show "$REL_BASE/$CORE_NAME" "$tmp" "$CORE_NAME"; then
+        mv -f "$tmp" "$DIR/.core.zip"
+        fetched=1
+    elif fetch_show "$RAW_BASE/$CORE_REL" "$tmp" "$CORE_NAME"; then
+        mv -f "$tmp" "$DIR/.core.zip"
+        fetched=1
+    fi
+fi
+if [ "$fetched" != "1" ]; then
+    rm -f "$tmp"
+    die "下载失败：$CORE_NAME（检查网络能否访问任一 jsDelivr 镜像或 github.com）"
+fi
+ok "$CORE_NAME（已下载完 · $(human_size "$(file_size "$DIR/.core.zip")")）"
 
 grep -q "delta-key" "$DIR/delta_key.py" || die "下载到的 delta_key.py 不完整，请重试"
-[ "$(dd if="$DIR/delta_core.dat" bs=4 count=1 2>/dev/null)" = "DK50" ] || die "下载到的 delta_core.dat 不完整，请重试"
 chmod +x "$DIR/delta_key.py" 2>/dev/null || true
+
+TARGET_CORE="$DIR/core/$PLATKEY/py$PYTAG"
+rm -rf "$TARGET_CORE"
+mkdir -p "$TARGET_CORE" || die "创建核心目录失败：$TARGET_CORE"
+"$PY" - "$DIR/.core.zip" "$TARGET_CORE" <<'PYEOF' || die "核心运行时解压失败，请重试"
+import sys, zipfile
+src, dst = sys.argv[1], sys.argv[2]
+with zipfile.ZipFile(src) as z:
+    if z.testzip() is not None:
+        raise SystemExit(1)
+    for name in z.namelist():
+        if name.startswith("/") or ".." in name.split("/"):
+            raise SystemExit(2)
+    z.extractall(dst)
+PYEOF
+rm -f "$DIR/.core.zip"
+[ -f "$TARGET_CORE/manifest.json" ] || die "核心运行时不完整，请重试"
+ok "核心运行时 core/$PLATKEY/py$PYTAG"
 
 step "安装运行环境"
 cd "$DIR" || die "进不去 $DIR"
