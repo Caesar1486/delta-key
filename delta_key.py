@@ -16,7 +16,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-VERSION = "4.1.3"
+VERSION = "4.1.4"
 BASE_DIR = Path(__file__).resolve().parent
 DEPS_DIR = BASE_DIR / ".deps" / ("py%d%d" % (sys.version_info[0], sys.version_info[1]))
 MIN_ENGINE = (3, 10)
@@ -1209,9 +1209,10 @@ def main():
             browser_path = camoufox_path(download_if_missing=False)
             _ok("Camoufox 浏览器 %s" % Path(browser_path).name)
         chunk_count = sum(len(v) for v in core_modules.values())
-        _ok("加密核心 %s · py%s · %d 个受保护模块" % (core_key, core_pyver, chunk_count))
+        _ok("加密核心 %s · py%s" % (core_key, core_pyver))
+        _ok("%d 个受保护模块" % chunk_count)
         _emit("")
-        _emit("  " + _c("环境就绪", _GREEN, True) + _dim(" · 运行 python delta_key.py 启动面板"))
+        _emit("  " + _c("环境就绪", _GREEN, True) + _dim(" · python delta_key.py"))
         return 0
     return _run_core()
 

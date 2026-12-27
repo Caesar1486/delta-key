@@ -4,7 +4,7 @@ set -u
 REPO="Caesar1486/delta-key"
 RAW_BASE="https://raw.githubusercontent.com/$REPO/main"
 REL_BASE="https://github.com/$REPO/releases/latest/download"
-MIRROR_TAG_FALLBACK="v4.1.3"
+MIRROR_TAG_FALLBACK="v4.1.4"
 MIRROR_HOSTS="fastly.jsdelivr.net testingcf.jsdelivr.net gcore.jsdelivr.net cdn.jsdelivr.net"
 MIRROR_BASES=""
 LOADER_FILE="delta_key.py"
@@ -504,23 +504,23 @@ if [ "$fetched" != "1" ]; then
     rm -f "$tmp"
     die "下载失败：$LOADER_FILE（检查网络能否访问任一 jsDelivr 镜像或 github.com）"
 fi
-ok "$LOADER_FILE（已下载完 · $(human_size "$(file_size "$DIR/$LOADER_FILE")")）"
+ok "$LOADER_FILE · 已下载完 · $(human_size "$(file_size "$DIR/$LOADER_FILE")")"
 
 tmp="$DIR/.core.zip.download"
 fetched=0
 for src_base in $PREFERRED_BASE $MIRROR_BASES; do
     [ -n "$src_base" ] || continue
-    if fetch_show "$src_base/$CORE_REL" "$tmp" "$CORE_NAME"; then
+    if fetch_show "$src_base/$CORE_REL" "$tmp" "core.zip"; then
         mv -f "$tmp" "$DIR/.core.zip"
         fetched=1
         break
     fi
 done
 if [ "$fetched" != "1" ] && [ "$GITHUB_BROKEN" != "1" ]; then
-    if fetch_show "$REL_BASE/$CORE_NAME" "$tmp" "$CORE_NAME"; then
+    if fetch_show "$REL_BASE/$CORE_NAME" "$tmp" "core.zip"; then
         mv -f "$tmp" "$DIR/.core.zip"
         fetched=1
-    elif fetch_show "$RAW_BASE/$CORE_REL" "$tmp" "$CORE_NAME"; then
+    elif fetch_show "$RAW_BASE/$CORE_REL" "$tmp" "core.zip"; then
         mv -f "$tmp" "$DIR/.core.zip"
         fetched=1
     fi
@@ -529,7 +529,7 @@ if [ "$fetched" != "1" ]; then
     rm -f "$tmp"
     die "下载失败：$CORE_NAME（检查网络能否访问任一 jsDelivr 镜像或 github.com）"
 fi
-ok "$CORE_NAME（已下载完 · $(human_size "$(file_size "$DIR/.core.zip")")）"
+ok "核心包 $PLATKEY · $(human_size "$(file_size "$DIR/.core.zip")")"
 
 grep -q "delta-key" "$DIR/delta_key.py" || die "下载到的 delta_key.py 不完整，请重试"
 chmod +x "$DIR/delta_key.py" 2>/dev/null || true

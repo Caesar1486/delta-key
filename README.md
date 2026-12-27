@@ -91,9 +91,9 @@ pkg install -y python curl ca-certificates
 cd ~
 rm -f dk-install.sh dk-install.sh.part
 for u in \
-  https://fastly.jsdelivr.net/gh/Caesar1486/delta-key@v4.1.3/install.sh \
-  https://testingcf.jsdelivr.net/gh/Caesar1486/delta-key@v4.1.3/install.sh \
-  https://gcore.jsdelivr.net/gh/Caesar1486/delta-key@v4.1.3/install.sh; do
+  https://fastly.jsdelivr.net/gh/Caesar1486/delta-key@v4.1.4/install.sh \
+  https://testingcf.jsdelivr.net/gh/Caesar1486/delta-key@v4.1.4/install.sh \
+  https://gcore.jsdelivr.net/gh/Caesar1486/delta-key@v4.1.4/install.sh; do
   echo "尝试 $u"
   if curl -fsSL --connect-timeout 8 -m 45 -o dk-install.sh.part "$u"; then
     mv dk-install.sh.part dk-install.sh
