@@ -15,7 +15,7 @@ Delta Key 是面向 LootLabs → Platoboost（Delta）流程的终端密钥解�
 - **弱网恢复**：HTTP 请求退避重试、解析流程多轮重试、WebSocket 断线自动重连；确定性错误快速失败，避免无效等待。
 - **持久化与安全**：链接、Cookie、链接缓存、ticket 缓存、结果缓存与历史记录统一写入本地 AES-256-GCM 加密保险库。
 - **有效期展示**：解析结果在终端面板、命令行日志与 JSON 输出中给出剩余有效时间、获取时间与绝对过期时间。
-- **本地环境信息**：主菜单后台识别公网出口 IP 的城市级位置，按 IANA 时区显示当地时间（秒级刷新），并展示当前天气与短期预报（每 10 分钟自动刷新）。
+- **本地环境信息**：主菜单后台识别公网出口 IP 的城市级位置与区县参考，按 IANA 时区显示当地时间（秒级刷新），同时显示 UTC 时间、主要城市时间和多源校时状态；展示当前天气与 3 日预报（每 10 分钟自动刷新）。
 - **核心保护**：核心模块以 PyArmor 9.3.2 保护字节码与平台原生运行时发布，启动器执行清单与完整性校验。
 - **多平台支持**：Linux、macOS、Windows 桌面环境；Android 通过原生 Termux 运行（系统 Chromium + Playwright，无需 proot）。
 - **可观测性**：记录分享页、任务申请、验证码、校验、回传、状态查询、页面流程各阶段耗时，并在结果页、历史详情与 JSON 输出中统一展示。
@@ -27,11 +27,11 @@ Delta Key 是面向 LootLabs → Platoboost（Delta）流程的终端密钥解�
 | 操作系统与架构 | 64 位 Linux（x86_64 / arm64）、macOS（Intel / Apple Silicon）、Windows 10/11（x64）；Android 通过原生 Termux（arm64）运行 |
 | Python | 64 位 Python 3.10–3.14；安装脚本自动探测，缺失时按系统包管理器或 `winget` / `choco` 安装 |
 | 终端 | 支持 ANSI 转义序列与方向键的交互终端；Windows 建议使用 Windows Terminal 或 PowerShell |
-| 网络 | 安装阶段需访问 GitHub、jsDelivr、PyPI（或镜像源）与浏览器资源；运行阶段需访问 `links.lootlabs.gg`、Cloudflare 与 Platoboost；主菜单本地信息需访问 `ipwho.is`（回退 `api.ip.sb`、`get.geojs.io`）与 `api.open-meteo.com`（回退 `wttr.in`）；Termux 方案另需访问 Termux 软件源（`x11-repo`）与 PyPI |
+| 网络 | 安装阶段需访问 GitHub、jsDelivr、PyPI（或镜像源）与浏览器资源；运行阶段需访问 `links.lootlabs.gg`、Cloudflare 与 Platoboost；主菜单本地信息需访问 IP 地理定位接口（`ipwho.is`、`ipinfo.io`、`api.ip.sb`、`get.geojs.io`、`ipapi.co`）、BigDataCloud 反向地理编码、校时接口（Cloudflare Trace、NTP、`timeapi.io`、Google 204）与天气接口（Open-Meteo、MET Norway、`wttr.in`、7Timer!）；Termux 方案另需访问 Termux 软件源（`x11-repo`）与 PyPI |
 | 磁盘空间 | 桌面环境建议预留 2 GB 以上（Camoufox 浏览器缓存约 1.3 GB）；Termux 原生方案建议预留 1 GB 以上 |
 | 权限 | 普通用户权限；Linux / macOS 在系统缺少 Python 且需通过包管理器安装时可能要求 `sudo` 权限 |
 | 输入 | 完整的 LootLabs 分享链接（`https://links.lootlabs.gg/s?...`）；LootLabs Cookie 可选 |
-| 第三方依赖 | 桌面：`requests>=2.31.0`、`websocket-client>=1.6.0`、`cryptography>=42.0.0`、`camoufox==0.5.9`；Termux：`requests`、`websocket-client`、`pyee`、`cryptography`、`greenlet`、Playwright 及系统 Chromium，由 `--setup` 自动安装 |
+| 第三方依赖 | 桌面：`requests>=2.31.0`、`websocket-client>=1.6.0`、`cryptography>=42.0.0`、`camoufox==0.5.9`、`tzdata>=2024.1`；Termux：`requests`、`websocket-client`、`pyee`、`cryptography`、`greenlet`、`tzdata`、Playwright 及系统 Chromium，由 `--setup` 自动安装 |
 
 Python 3.10–3.14 的每个次版本对应独立的核心运行时包，安装脚本按当前解释器版本选择匹配包。依赖安装至程序目录下的 `.deps/pyXY/`，按 Python 次版本隔离，不修改系统 Python 环境。
 
@@ -86,9 +86,9 @@ pkg install -y python curl ca-certificates
 cd ~
 rm -f dk-install.sh dk-install.sh.part
 for u in \
-  https://fastly.jsdelivr.net/gh/Caesar1486/delta-key@v4.5.0/install.sh \
-  https://testingcf.jsdelivr.net/gh/Caesar1486/delta-key@v4.5.0/install.sh \
-  https://gcore.jsdelivr.net/gh/Caesar1486/delta-key@v4.5.0/install.sh; do
+  https://fastly.jsdelivr.net/gh/Caesar1486/delta-key@v4.6.0/install.sh \
+  https://testingcf.jsdelivr.net/gh/Caesar1486/delta-key@v4.6.0/install.sh \
+  https://gcore.jsdelivr.net/gh/Caesar1486/delta-key@v4.6.0/install.sh; do
   echo "尝试 $u"
   if curl -fsSL --connect-timeout 8 -m 45 -o dk-install.sh.part "$u"; then
     mv dk-install.sh.part dk-install.sh
@@ -155,10 +155,11 @@ py -3 delta_key.py
 
 主菜单顶部自动展示本地环境信息：
 
-- **地点**：按公网出口 IP 解析到国家、地区与城市，直辖市自动去重；展示粒度取决于 IP 地理定位数据库，通常到城市级，不保证街道或区县级。
-- **时间**：按定位结果返回的 IANA 时区计算当地时间（中国出口 IP 显示北京时间，`UTC+08:00`），每秒刷新；`zoneinfo` 不可用时按 UTC 偏移计算，定位失败时回退为系统本地时间。
-- **天气与预报**：当前天气状况、温度、体感温度、湿度、风向风速、降水概率，以及今天、明天、后天的最低~最高温度；每 10 分钟自动刷新，位置每 30 分钟刷新，失败后每 2 分钟重试。
-- **手动刷新**：按 `r` 可立即重新读取状态并强制刷新位置与天气。
+- **地点**：按公网出口 IP 解析到国家、地区与城市，直辖市自动去重；同时通过 BigDataCloud 反向地理编码补充区县或同级最小行政区划，并标注为参考精度。IP 定位无法给出真实街道或门牌，展示到城市/区县级别。
+- **时间**：按定位结果的 IANA 时区计算当地时间（中国出口 IP 显示北京时间，`UTC+08:00`），每秒刷新；优先使用 Cloudflare Trace 校时，失败后依次尝试 Cloudflare / 阿里云 / 腾讯云 / NTP Pool / Google / Apple NTP、`timeapi.io` 与 Google 204 `Date` 头；`zoneinfo` 缺少时区数据时回退到接口返回的 UTC 偏移，全部校时源不可用时使用系统时钟。
+- **UTC 与世界时间**：同时展示 UTC 时间与校时来源（如 `Cloudflare`），以及伦敦、纽约、东京、悉尼当前时间；宽屏显示 4 个城市，窄屏按宽度显示 2–3 个。
+- **天气与预报**：当前天气状况、温度、体感温度、湿度、风向风速、降水概率，以及今天、明天、后天的最低~最高温度；主源 Open-Meteo，依次回退 MET Norway（挪威气象研究所官方 API）、`wttr.in` 与 7Timer!；每 10 分钟自动刷新，位置每 30 分钟刷新，校时每 30 分钟刷新，任一失败后 2 分钟重试。
+- **手动刷新**：按 `r` 可立即重新读取状态并强制刷新位置、时间与天气。
 
 ### 更新与卸载
 
@@ -246,7 +247,7 @@ python delta_key.py
   ├─ 查找受支持的 64 位 Python 3.10–3.14
   ├─ 读取 core/<平台键>/py<版本>/manifest.json
   ├─ 校验平台、Python 次版本、模块文件与原生运行时
-  ├─ 通过 pyarmor_runtime 加载 21 个受保护模块块
+  ├─ 通过 pyarmor_runtime 加载 23 个受保护模块块
   └─ 运行核心 main()：进入终端面板或命令行模式
 ```
 
@@ -272,11 +273,21 @@ python delta_key.py
 
 主菜单的本地信息由独立守护线程维护，不阻塞界面交互与解析流程：
 
-- **位置探测**：按顺序请求 `https://ipwho.is/?lang=zh-CN`、`https://api.ip.sb/geoip`、`https://get.geojs.io/v1/ip/geo.json`，解析国家、地区、城市、经纬度、IANA 时区与 UTC 偏移。仅使用公网出口 IP 与公开地理定位接口，不采集硬件序列号、MAC、IMEI 等设备标识。
-- **当地时间**：使用 Python `zoneinfo` 按 IANA 时区计算，常见时区映射中文标签（如 `Asia/Shanghai` → 北京时间）；`zoneinfo` 缺少时区数据时使用接口返回的 UTC 偏移。
-- **天气查询**：按经纬度请求 `https://api.open-meteo.com/v1/forecast`（当前天气、3 日预报、`timezone=auto`）；失败时回退 `https://wttr.in/{lat},{lon}?format=j1`。WMO 天气代码映射为中文描述。
-- **刷新策略**：位置每 1800 秒刷新，天气每 600 秒刷新；任一失败后 120 秒重试；刷新仅更新快照，界面按 1 秒节拍增量重绘当地时间，不重复发起网络请求。
-- **降级显示**：定位失败时显示“定位失败 · 按 r 重试”并回退系统时间；天气不可用时显示“暂不可用 · 按 r 重试”，不影响密钥解析功能。
+- **位置探测**：按顺序请求 `https://ipwho.is/?lang=zh-CN`、`https://ipinfo.io/json`、`https://api.ip.sb/geoip`、`https://get.geojs.io/v1/ip/geo.json`、`https://ipapi.co/json/`，解析国家、地区、城市、经纬度、IANA 时区与 UTC 偏移；随后以 IP 坐标为输入请求 BigDataCloud `reverse-geocode-client`（`localityLanguage=zh-Hans`）补充区县/同级行政区划与本地化地名。仅使用公网出口 IP 与公开地理定位接口，不采集硬件序列号、MAC、IMEI 等设备标识，也不读取本地文件。
+- **时区与当地时间**：使用 Python `zoneinfo` 按 IANA 时区计算，覆盖全球时区并自动处理夏令时，常见时区映射中文标签（如 `Asia/Shanghai` → 北京时间）；`zoneinfo` 缺少时区数据时使用接口返回的 UTC 偏移。主菜单同时计算伦敦、纽约、东京、悉尼时间与 UTC 时间，全部基于同一次校时结果。
+- **多源网络校时**：后台从多个公开授时源校正本机时钟偏差，按以下顺序尝试：
+  1. Cloudflare Trace 的 `ts` 时间戳（官方全球 Anycast 接口）；
+  2. NTP / SNTP 授时：`time.cloudflare.com`、`ntp.aliyun.com`、`ntp.tencent.com`、`pool.ntp.org`、`time.google.com`、`time.apple.com`；
+  3. `timeapi.io` UTC JSON；
+  4. Google 连通性检查 `generate_204` 的 HTTP `Date` 头。
+  校时偏差只作用于界面时间计算，不修改系统时钟，也不影响密钥解析。全部校时源失败时保留上一次成功偏差；从未成功时回退系统时钟。
+- **天气查询**：按经纬度依次请求以下全球天气接口，解析当前温度、体感温度、湿度、风向风速、降水概率与 3 日预报：
+  1. `https://api.open-meteo.com/v1/forecast`（主源，WMO 代码）；
+  2. `https://api.met.no/weatherapi/locationforecast/2.0/compact`（MET Norway 官方接口，符号代码转中文）；
+  3. `https://wttr.in/{lat},{lon}?format=j1&lang=zh`（WWO 代码）；
+  4. `https://www.7timer.info/bin/api.pl?product=civillight&output=json`（7Timer!，仅温度与天气概况）。
+- **刷新策略**：位置每 1800 秒刷新，天气每 600 秒刷新，校时每 1800 秒刷新；任一失败后 120 秒重试；刷新仅更新快照，界面按 1 秒节拍增量重绘当地时间，不重复发起网络请求。刷新顺序为位置 → 天气 → 校时，避免授时超时阻塞本地信息显示。
+- **降级显示**：定位失败时显示“定位失败 · 按 r 重试”并回退系统时间；天气不可用时显示“暂不可用 · 按 r 重试”，不影响密钥解析功能；天气某一源失败时自动切换下一源，并在标题栏下方保留最后一次成功的数据直到新数据返回。
 
 ### 缓存策略
 
@@ -287,7 +298,7 @@ python delta_key.py
 
 ### 弱网与重试策略
 
-当前版本（4.5.0）的恢复策略：
+当前版本（4.6.0）的恢复策略：
 
 - **LootLabs 分享页 / CDN GET 请求**：通过 urllib3 `Retry` 对连接失败、读取失败、429 及 500/502/503/504 自动重试，最多 3 次，退避从 0.5 秒起；仅对 GET 启用。
 - **`/tc` 任务申请**：网络异常或 429/5xx 时重试，最多 3 次，间隔 0.6 秒、1.2 秒。
@@ -300,7 +311,7 @@ python delta_key.py
 
 | 平台 | 架构 | 平台键 | 安装方式 | 验证状态 |
 | --- | --- | --- | --- | --- |
-| Linux | x86_64 | `linux_x64` | `install.sh` | 已实机验证：安装脚本、Python 3.10–3.14 核心加载、`--setup` / `--doctor`、4.5.0 生产保护版完整解析与主菜单本地信息 |
+| Linux | x86_64 | `linux_x64` | `install.sh` | 已实机验证：安装脚本、Python 3.10–3.14 核心加载、`--setup` / `--doctor`、4.6.0 生产保护版完整解析与主菜单本地信息 |
 | Linux | arm64 | `linux_arm64` | `install.sh` | 运行时已构建，未实机验证 |
 | Android Termux（原生） | arm64 | `android_arm64` | Termux 内运行 `install.sh` | 运行时已构建，安装与面板启动已实机验证，未在真机完成完整解析验证 |
 | macOS | Intel | `macos_x64` | `install.sh` | 运行时已构建，未实机验证 |
@@ -452,6 +463,8 @@ url                    LootLabs 链接；省略时使用已保存链接
 | 完整解析（开发构建最低值） | 30.83 秒 | 当前记录的最短完整解析耗时 |
 | 完整解析（Turnstile 首次失败后重试） | 61.86 秒 | 第 1 个上下文 7 次点击未通过，切换第 2 个上下文后通过；期间 WebSocket 重连 22 次仍正常返回结果 |
 | 完整解析（4.5.0 生产保护版） | 33.7 秒、36.4 秒 | 2/2 成功；Turnstile 首次通过，主菜单本地定位/当地时间/天气同步可用 |
+| 完整解析（4.6.0 生产保护版） | 32.77 秒、30.89 秒 | 2/2 成功；返回密钥与 1313 / 1307 分钟有效期；主菜单显示城市/区县、多源校时、UTC、世界城市与天气 |
+| 结果缓存命中（4.6.0 生产保护版） | 0.0 秒 | 返回 `result_cache`，剩余分钟数按过期时间实时递减，CLI 与面板倒计时一致 |
 
 各阶段耗时均通过 `timings` 输出；生产验证中典型分段为分享页约 8 秒、任务申请约 1.6 秒、验证码约 19 秒、校验约 0.4 秒、回传约 0.8–1.8 秒、状态查询约 1 秒。
 
@@ -459,9 +472,9 @@ url                    LootLabs 链接；省略时使用已保存链接
 
 ### 核心模块
 
-核心模块 `delta_vault`、`delta_key`、`delta_ui` 在构建时移除注释与 docstring，`DeltaPanel` 拆分为 6 个 mixin，并按顶层语句边界拆分为 21 个模块块（`delta_vault` 2 个、`delta_key` 10 个、`delta_ui` 9 个），由 PyArmor 9.3.2 混淆并绑定至平台原生运行时（`pyarmor_runtime.so` / `.pyd`）。
+核心模块 `delta_vault`、`delta_key`、`delta_ui` 在构建时移除注释与 docstring，`DeltaPanel` 拆分为 6 个 mixin，并按顶层语句边界拆分为 23 个模块块（`delta_vault` 2 个、`delta_key` 12 个、`delta_ui` 9 个），由 PyArmor 9.3.2 混淆并绑定至平台原生运行时（`pyarmor_runtime.so` / `.pyd`）。
 
-仓库保存启动器 `delta_key.py`、安装脚本与 `core/<平台键>/py<版本>.zip`。每个压缩包包含 `manifest.json`、21 个受保护模块块与 `pyarmor_runtime_000000/`。启动器读取清单并校验版本、平台、Python 次版本、模块文件与运行时存在性；加载顺序为 `delta_vault` → `delta_key` → `delta_ui`，同一模块的多个块合并至独立命名空间后交由核心 `main` 执行。
+仓库保存启动器 `delta_key.py`、安装脚本与 `core/<平台键>/py<版本>.zip`。每个压缩包包含 `manifest.json`、23 个受保护模块块与 `pyarmor_runtime_000000/`。启动器读取清单并校验版本、平台、Python 次版本、模块文件与运行时存在性；加载顺序为 `delta_vault` → `delta_key` → `delta_ui`，同一模块的多个块合并至独立命名空间后交由核心 `main` 执行。
 
 保护边界：PyArmor 字节码与原生运行时用于提高静态阅读、字符串提取与修改成本；启动器与安装脚本拒绝缺失或被篡改的核心文件。由于离线程序仍需在内存中加载并执行字节码，动态分析与内存提取不在防护范围内。当前核心包由 PyArmor 9.3.2 trial 版生成，适用于非商业分发；商业用途需获取商业授权或采用原生实现。
 
@@ -561,7 +574,7 @@ python3 delta_key.py --setup
 
 **主菜单定位或天气显示不可用**
 
-程序在无网络、接口限流或出口 IP 无法定位时保留系统时间并显示“定位失败”或“天气暂不可用”。检查网络后按 `r` 重新探测。位置精度取决于 IP 地理定位数据库，通常到城市级；该功能仅查询公开 IP 定位与天气接口，不采集硬件标识。
+程序在无网络、接口限流或出口 IP 无法定位时保留系统时间并显示“定位失败”或“天气暂不可用”。检查网络后按 `r` 重新探测。位置精度取决于 IP 地理定位数据库，通常到城市级；区县来自 IP 坐标反向地理编码，仅作参考，不代表真实街道地址。校时来源可在 UTC 行查看（`Cloudflare`、`NTP Pool`、`阿里云 NTP` 等）；全部校时源不可用时回退系统时钟。该功能仅查询公开 IP 定位、授时与天气接口，不采集硬件标识。
 
 **更换 Python 版本**
 
@@ -572,9 +585,9 @@ python3 delta_key.py --setup
 - 支持 LootLabs → Platoboost 流程中完成 Cloudflare 验证后直接返回密钥的任务。Google / Discord 登录解锁、hCaptcha、Linkvertise、Work.ink 等类型会返回错误。
 - 全新链接必须完成 Cloudflare Turnstile 验证；耗时受网络与验证页面调度影响，仅结果缓存命中时能够立即返回。
 - 目标 ticket 过期后需要重新执行完整解析。
-- 验证环境为 Linux x86_64：安装脚本、Python 3.10–3.14 核心加载、`--doctor`、4.5.0 生产保护版完整解析与主菜单本地信息已通过；macOS、Windows、Linux arm64 运行时已构建但未实机验证。Android Termux 的 Chromium 路径按 Termux 官方包与 Playwright 移动端补丁实现，已完成安装与面板启动验证，尚未在真机完成完整密钥解析验证，实际使用时需关注浏览器启动与 Turnstile 通过情况。
+- 验证环境为 Linux x86_64：安装脚本、Python 3.10–3.14 核心加载、`--doctor`、4.6.0 生产保护版完整解析与主菜单本地信息已通过；macOS、Windows、Linux arm64 运行时已构建但未实机验证。Android Termux 的 Chromium 路径按 Termux 官方包与 Playwright 移动端补丁实现，已完成安装与面板启动验证，尚未在真机完成完整密钥解析验证，实际使用时需关注浏览器启动与 Turnstile 通过情况。
 - 服务端接口或页面结构变化可能影响解析流程，需通过 Release 更新。
-- 主菜单位置信息来自公开 IP 地理定位数据库，精度通常到城市级，不等同于 GPS 定位；天气数据来自 Open-Meteo / wttr.in，可能存在延迟或偏差。
+- 主菜单位置信息来自公开 IP 地理定位数据库，精度通常到城市级，区县为坐标反查参考值，不等同于 GPS 定位或街道地址；天气数据来自 Open-Meteo / MET Norway / wttr.in / 7Timer!，不同模型之间存在正常偏差，可能存在延迟。
 - 本项目用于个人学习与自动化测试；使用前请确认符合 LootLabs、Platoboost 及相关服务的条款。
 
 ## License

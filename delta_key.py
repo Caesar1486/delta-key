@@ -17,7 +17,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-VERSION = "4.5.0"
+VERSION = "4.6.0"
 BASE_DIR = Path(__file__).resolve().parent
 DEPS_DIR = BASE_DIR / ".deps" / ("py%d%d" % (sys.version_info[0], sys.version_info[1]))
 MIN_ENGINE = (3, 10)
@@ -28,11 +28,13 @@ REQUIREMENTS = [
     "websocket-client>=1.6.0",
     "cryptography>=42.0.0",
     "camoufox==0.5.9",
+    "tzdata>=2024.1",
 ]
 ANDROID_REQUIREMENTS = [
     "requests>=2.31.0",
     "websocket-client>=1.6.0",
     "pyee",
+    "tzdata>=2024.1",
 ]
 PLAYWRIGHT_VERSION = "1.66.1"
 ANDROID_STEALTH_FLAG = "Object.defineProperty(process, \"platform\""
