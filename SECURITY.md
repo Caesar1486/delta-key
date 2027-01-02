@@ -3,9 +3,9 @@
 ## 核心模块保护
 
 - 仓库发布内容：启动器 `delta_key.py`、安装脚本、`core/<平台键>/py<版本>.zip` 运行时包与文档。核心模块 `delta_vault`、`delta_key`、`delta_ui` 以受保护字节码与原生运行时形式发布。
-- 构建流程：三个模块去除注释与 docstring，`DeltaPanel` 拆分为 5 个 mixin，再按顶层语句边界拆成 15 个模块块；每个模块块由 PyArmor 9.3.2（trial 版）混淆为受保护字节码，并绑定到 `pyarmor_runtime_000000` 原生扩展。
+- 构建流程：三个模块去除注释与 docstring，`DeltaPanel` 拆分为 6 个 mixin，再按顶层语句边界拆成 21 个模块块（`delta_vault` 2 个、`delta_key` 10 个、`delta_ui` 9 个）；每个模块块由 PyArmor 9.3.2（trial 版）混淆为受保护字节码，并绑定到 `pyarmor_runtime_000000` 原生扩展。
 - 发布矩阵：6 个平台（`linux_x64`、`linux_arm64`、`windows_x64`、`macos_x64`、`macos_arm64`、`android_arm64`）× 5 个 Python 次版本（3.10–3.14），共 30 个压缩包。安装脚本只下载当前平台与当前 Python 次版本对应的一份。
-- 包结构：每个压缩包包含 `manifest.json`、15 个受保护模块块与 `pyarmor_runtime_000000/`。启动器校验清单中的版本、平台、Python 次版本、模块文件与运行时扩展，缺失或被改动时以非零状态退出。
+- 包结构：每个压缩包包含 `manifest.json`、21 个受保护模块块与 `pyarmor_runtime_000000/`。启动器校验清单中的版本、平台、Python 次版本、模块文件与运行时扩展，缺失或被改动时以非零状态退出。
 - 加载流程：启动器按 `delta_vault` → `delta_key` → `delta_ui` 顺序加载，同一模块的多个块合并到独立命名空间后调用核心 `main`。运行时扩展直接加载受保护字节码，不向磁盘写入模块源码。
 - 保护范围：PyArmor 字节码与原生运行时提高静态阅读、字符串提取和修改的成本，启动器负责完整性校验；离线运行时仍需在内存中加载并执行字节码，动态分析与内存提取不在防护范围内。PyArmor 9.3.2 trial 版适用于非商业分发，商业发行需要商业授权（RFT/BCC/Themida 等）或改用原生实现。
 
@@ -23,6 +23,7 @@
 
 - LootLabs Cookie 作为请求头用于访问 `links.lootlabs.gg`，用于标识 LootLabs 会话；保存时进入本地加密保险库。
 - 解析过程会访问 LootLabs 分享页、Cloudflare Turnstile 验证页与 Platoboost 目标页面，属于正常业务请求。
+- 主菜单本地信息中的位置与天气由公开接口提供：位置按公网出口 IP 查询 `ipwho.is`（失败时回退 `api.ip.sb`、`get.geojs.io`），天气按经纬度查询 `api.open-meteo.com`（失败时回退 `wttr.in`）。该功能不采集硬件序列号、MAC、IMEI 等设备标识，也不读取系统账号、通讯录或本地文件。
 - Cookie 具有登录态效力，请勿分享或写入日志。Cookie 失效后可在面板中更新。
 
 ## 安装与下载来源

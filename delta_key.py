@@ -17,7 +17,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-VERSION = "4.3.1"
+VERSION = "4.5.0"
 BASE_DIR = Path(__file__).resolve().parent
 DEPS_DIR = BASE_DIR / ".deps" / ("py%d%d" % (sys.version_info[0], sys.version_info[1]))
 MIN_ENGINE = (3, 10)
@@ -1344,41 +1344,23 @@ def _run_core():
     core_path = str(core_dir)
     if core_path not in sys.path:
         sys.path.insert(0, core_path)
-    os.environ["DELTA_KEY_HOME"] = str(BASE_DIR)
+    os.environ.setdefault("DELTA_KEY_HOME", str(BASE_DIR))
     import types
 
     for name in ("delta_vault", "delta_key", "delta_ui"):
         files = modules[name]
-        shared = {}
-        chunks = []
-        for index, filename in enumerate(files):
+        mod = types.ModuleType(name)
+        mod.__file__ = str(core_dir / files[0])
+        mod.__package__ = ""
+        sys.modules[name] = mod
+        for filename in files:
             path = core_dir / filename
-            modname = "_delta_core_%s_%d" % (name, index)
-            spec = importlib.util.spec_from_file_location(modname, str(path))
-            if spec is None or spec.loader is None:
-                _fail("核心运行时加载失败：%s" % filename)
-                raise SystemExit(2)
-            mod = importlib.util.module_from_spec(spec)
-            mod.__dict__.update(shared)
-            mod.__package__ = ""
-            mod.__file__ = str(path)
-            sys.modules[modname] = mod
             try:
-                spec.loader.exec_module(mod)
+                code = compile(path.read_text(encoding="utf-8"), str(path), "exec")
+                exec(code, mod.__dict__)
             except Exception as exc:
                 _fail("核心运行时加载失败：%s" % exc)
                 raise SystemExit(2)
-            for key_name, value in list(mod.__dict__.items()):
-                if not (key_name.startswith("__") and key_name.endswith("__")):
-                    shared[key_name] = value
-            chunks.append(mod)
-        for mod in chunks:
-            mod.__dict__.update(shared)
-        fake = types.ModuleType(name)
-        fake.__file__ = str(core_dir / files[0])
-        fake.__package__ = ""
-        fake.__dict__.update(shared)
-        sys.modules[name] = fake
     core = sys.modules["delta_key"]
     try:
         result = core.main(sys.argv[1:])
